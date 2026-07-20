@@ -1,0 +1,39 @@
+// Pure, dependency-free helpers. Kept separate from index.ts so system mappers
+// can import them without a circular dependency through the registry.
+import type { FoundryDocument } from './types.ts';
+
+export const MODULE_FLAG = 'obsidianToFoundry';
+
+/** Type-guarding membership test against a readonly const array. */
+export function includes<T extends string>(arr: readonly T[], v: unknown): v is T {
+	return typeof v === 'string' && (arr as readonly string[]).includes(v);
+}
+
+/** kebab-case slug, used for fallback vault ids. */
+export function slugify(s: unknown): string {
+	return String(s)
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Minimal markdown -> HTML for description fields. Deliberately tiny: the
+ * Obsidian plugin will reuse Obsidian's own renderer; real fidelity is a later
+ * concern.
+ */
+export function markdownToHtml(md: unknown): string {
+	const text = String(md ?? '').trim();
+	if (!text) return '';
+	return text
+		.split(/\n{2,}/)
+		.map((p) => `<p>${p.trim().replace(/\n/g, '<br>')}</p>`)
+		.join('');
+}
+
+/** Stamp the idempotency flag every document carries. */
+export function withVaultFlag(doc: Omit<FoundryDocument, 'flags'> & { flags?: Record<string, unknown> }, vaultId: string): FoundryDocument {
+	const flags = { ...(doc.flags ?? {}) };
+	flags[MODULE_FLAG] = { vaultId };
+	return { ...doc, flags };
+}

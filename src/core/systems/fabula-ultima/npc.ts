@@ -1,0 +1,165 @@
+// Fabula Ultima (projectfu) NPC mapper: human-friendly frontmatter -> Foundry
+// `npc` actor JSON. Because projectfu uses DataModels, Actor.create() fills all
+// defaults, so we only emit fields that differ. We never emit _id, _key,
+// _stats, ownership or prototypeToken — Foundry generates those.
+import type { FoundryDocument, Frontmatter, MapInput, MapResult } from '../../types.ts';
+import { includes, markdownToHtml, withVaultFlag } from '../../util.ts';
+import { buildAttacks } from './attacks.ts';
+import { AFFINITY, ATTR_MAX, ATTR_MIN, ATTRIBUTES, ELEMENTS, LEVEL_MAX, LEVEL_MIN, RANKS, SPECIES } from './config.ts';
+
+export function mapNpc({ frontmatter: fm, body, vaultId }: MapInput): MapResult {
+	const errors: string[] = [];
+	const warnings: string[] = [];
+	const system: Record<string, unknown> = {};
+
+	const nameRaw = fm['name'] ?? fm['title'];
+	const name = nameRaw != null ? String(nameRaw) : '';
+	if (!name) errors.push('Missing "name" (and no title to fall back on).');
+
+	// --- level ---
+	if (fm['level'] != null) {
+		const lvl = intOf(fm['level'], errors, 'level');
+		if (lvl != null) {
+			if (lvl < LEVEL_MIN || lvl > LEVEL_MAX) errors.push(`level ${lvl} out of range ${LEVEL_MIN}-${LEVEL_MAX}.`);
+			else system['level'] = { value: lvl };
+		}
+	}
+
+	// --- attributes (even, 6..12) ---
+	const attrs = (fm['attributes'] as Record<string, unknown> | undefined) ?? pick(fm, ATTRIBUTES);
+	if (attrs && Object.keys(attrs).length) {
+		const out: Record<string, unknown> = {};
+		for (const key of Object.keys(attrs)) {
+			if (!includes(ATTRIBUTES, key)) {
+				warnings.push(`Unknown attribute "${key}" ignored (expected ${ATTRIBUTES.join('/')}).`);
+				continue;
+			}
+			const v = intOf(attrs[key], errors, `attributes.${key}`);
+			if (v == null) continue;
+			if (v < ATTR_MIN || v > ATTR_MAX || v % 2 !== 0) {
+				errors.push(`attributes.${key} = ${v} must be an even number in ${ATTR_MIN}-${ATTR_MAX}.`);
+				continue;
+			}
+			out[key] = { base: v };
+		}
+		if (Object.keys(out).length) system['attributes'] = out;
+	}
+
+	// --- species ---
+	if (fm['species'] != null) {
+		if (!includes(SPECIES, fm['species'])) errors.push(`species "${String(fm['species'])}" invalid. One of: ${SPECIES.join(', ')}.`);
+		else system['species'] = { value: fm['species'] };
+	}
+
+	// --- rank + HP/MP pinning ---
+	let rank: string | undefined = typeof fm['rank'] === 'string' ? fm['rank'] : undefined;
+	if (fm['rank'] != null && !includes(RANKS, fm['rank'])) {
+		errors.push(`rank "${String(fm['rank'])}" invalid. One of: ${RANKS.join(', ')}.`);
+		rank = undefined;
+	}
+	// Explicit hp/mp pins the max, which the schema only honours for rank "custom".
+	const hasPin = fm['hp'] != null || fm['mp'] != null;
+	if (hasPin) {
+		if (rank && rank !== 'custom') warnings.push(`hp/mp given, so rank forced to "custom" (was "${rank}"). Remove hp/mp to let ${rank} auto-calc.`);
+		rank = 'custom';
+		const resources: Record<string, unknown> = {};
+		if (fm['hp'] != null) resources['hp'] = { bonus: intOf(fm['hp'], errors, 'hp') ?? 0 };
+		if (fm['mp'] != null) resources['mp'] = { bonus: intOf(fm['mp'], errors, 'mp') ?? 0 };
+		system['resources'] = resources;
+	}
+	if (rank) system['rank'] = { value: rank };
+
+	// --- affinities from human-friendly lists ---
+	const affinity = buildAffinities(fm, errors, warnings);
+	if (affinity) system['affinities'] = affinity;
+
+	// --- derived defenses (bonuses) ---
+	const derived: Record<string, unknown> = {};
+	const def = (fm['defenses'] as Record<string, unknown> | undefined) ?? {};
+	for (const [key, path] of [['def', 'def'], ['mdef', 'mdef'], ['init', 'init'], ['initiative', 'init']] as const) {
+		const raw = def[key] ?? fm[key];
+		if (raw != null) {
+			const v = intOf(raw, errors, key);
+			if (v != null) derived[path] = { bonus: v };
+		}
+	}
+	if (Object.keys(derived).length) system['derived'] = derived;
+
+	// --- traits (free text) ---
+	if (fm['traits'] != null) {
+		system['traits'] = { value: Array.isArray(fm['traits']) ? fm['traits'].join(', ') : String(fm['traits']) };
+	}
+
+	// --- description from body ---
+	const html = markdownToHtml(body);
+	if (html) system['description'] = html;
+
+	// --- embedded attacks (Basic Attack items) ---
+	const attacks = buildAttacks(fm);
+	errors.push(...attacks.errors);
+	warnings.push(...attacks.warnings);
+
+	if (errors.length) return { ok: false, errors, warnings };
+
+	const base: Omit<FoundryDocument, 'flags'> = {
+		name: name || deriveName(vaultId),
+		type: 'npc',
+		system,
+		...(typeof fm['img'] === 'string' ? { img: fm['img'] } : {}),
+		...(attacks.items.length ? { items: attacks.items } : {}),
+	};
+	return { ok: true, doc: withVaultFlag(base, vaultId), errors, warnings };
+}
+
+function buildAffinities(fm: Frontmatter, errors: string[], warnings: string[]): Record<string, unknown> | null {
+	const groups: Record<string, number> = {
+		vulnerabilities: AFFINITY.vulnerable,
+		resistances: AFFINITY.resistant,
+		immunities: AFFINITY.immune,
+		absorbs: AFFINITY.absorb,
+	};
+	const out: Record<string, unknown> = {};
+	let any = false;
+	for (const [key, value] of Object.entries(groups)) {
+		const list = fm[key];
+		if (list == null) continue;
+		for (const el of asArray(list)) {
+			if (!includes(ELEMENTS, el)) {
+				errors.push(`${key}: unknown element "${el}". One of: ${ELEMENTS.join(', ')}.`);
+				continue;
+			}
+			if (out[el] != null) warnings.push(`element "${el}" set by multiple affinity lists; using last (${key}).`);
+			out[el] = { base: value };
+			any = true;
+		}
+	}
+	return any ? out : null;
+}
+
+function pick(obj: Frontmatter, keys: readonly string[]): Record<string, unknown> | null {
+	const out: Record<string, unknown> = {};
+	for (const k of keys) if (obj[k] != null) out[k] = obj[k];
+	return Object.keys(out).length ? out : null;
+}
+
+function asArray(v: unknown): string[] {
+	if (Array.isArray(v)) return v.map((x) => String(x));
+	return String(v)
+		.split(',')
+		.map((s) => s.trim())
+		.filter(Boolean);
+}
+
+function intOf(v: unknown, errors: string[], label: string): number | null {
+	const n = Number(v);
+	if (!Number.isInteger(n)) {
+		errors.push(`${label} = "${String(v)}" is not an integer.`);
+		return null;
+	}
+	return n;
+}
+
+function deriveName(vaultId: string): string {
+	const tail = String(vaultId).split(/[:/\\]/).pop();
+	return tail ? tail.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Unnamed NPC';
+}

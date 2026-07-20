@@ -1,0 +1,22 @@
+{
+  "name": "obsidian-to-foundry",
+  "version": "0.0.1",
+  "description": "Prep TTRPG actors/items as markdown, push them into Foundry VTT as real documents. Fabula Ultima first.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "otf": "src/cli.ts"
+  },
+  "scripts": {
+    "otf": "node src/cli.ts",
+    "test": "node --test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "gray-matter": "^4.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.0"
+  }
+}
