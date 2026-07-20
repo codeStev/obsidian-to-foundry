@@ -1,3 +1,7 @@
 node_modules/
 dist/
 *.log
+
+# built plugin bundle (produced by plugin/esbuild.config.mjs)
+plugin/main.js
+plugin/main.js.map

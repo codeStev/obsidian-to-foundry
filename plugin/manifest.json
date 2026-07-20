@@ -1,0 +1,9 @@
+{
+  "id": "obsidian-to-foundry",
+  "name": "Obsidian to Foundry",
+  "version": "0.0.1",
+  "minAppVersion": "1.5.0",
+  "description": "Write TTRPG actors as markdown and push them into Foundry VTT as real documents. Fabula Ultima first.",
+  "author": "codestev",
+  "isDesktopOnly": false
+}

@@ -105,11 +105,16 @@ interface SystemMapper {
   the world over the tailnet; GET-by-uuid confirmed stats + embedded attacks;
   re-push reused the same Actor id (no duplicates).
 
-### Phase 3 — Obsidian plugin
-- Wrap `core` + `transport`. Frontmatter via `metadataCache`. Commands:
-  "Push note to Foundry", folder right-click "push all", ribbon icon, status
-  bar sync state. Inline validation. Settings: relay URL/key, system.
-- **Milestone**: push-button from Obsidian — the intended workflow.
+### Phase 3 — Obsidian plugin (first slice done)
+- `plugin/` wraps `core` + `transport`. Frontmatter via `metadataCache`; body
+  via `cachedRead` + `frontmatterPosition`. Commands: "Push note to Foundry",
+  "Copy Foundry JSON to clipboard"; ribbon icon; settings tab (relay URL/key,
+  client id, system) with a "Test relay" button that lists connected worlds.
+  Transport wraps Obsidian `requestUrl` (CORS-safe). Builds via esbuild;
+  typecheck clean; bundle load-tested.
+- **Milestone (first slice) met:** builds to a loadable plugin exposing the
+  push workflow. Remaining: verify in a live vault; folder "push all", status
+  bar, inline (non-Notice) validation.
 
 ### Phase 4 — Items & embedded documents
 - Item mapper; items embedded on actors (weapons, spells, skills); standalone

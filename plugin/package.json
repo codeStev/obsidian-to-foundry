@@ -1,0 +1,16 @@
+{
+  "name": "obsidian-to-foundry-plugin",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Obsidian front-end for obsidian-to-foundry: push actors written as markdown into Foundry VTT.",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "node esbuild.config.mjs production",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "obsidian": "^1.7.2",
+    "typescript": "^5.8.0"
+  }
+}

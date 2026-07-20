@@ -1,53 +1,94 @@
 # obsidian-to-foundry
 
-Prep TTRPG actors as human-friendly markdown in Obsidian, push them into
-Foundry VTT as real Actor documents. **Fabula Ultima (`projectfu`) NPCs first.**
+Prep TTRPG actors as human-friendly markdown in Obsidian, then push them into
+[Foundry VTT](https://foundryvtt.com/) as real Actor documents — no more
+hand-entering statblocks in Foundry's forms.
 
-See [`CLAUDE.md`](CLAUDE.md) for the concept and [`ROADMAP.md`](ROADMAP.md) for
-the architecture and phased plan.
+**First target: Fabula Ultima (`projectfu`) NPCs.** D&D 5e and more to follow.
+
+> Journals are already well served (md-to-journal, lava-flow, …). The gap is
+> **Actors and Items** — that's what this fills. See [`CLAUDE.md`](CLAUDE.md) for
+> the rationale and [`ROADMAP.md`](ROADMAP.md) for the plan.
+
+---
+
+## Contents
+
+- [How it works](#how-it-works)
+- [Status](#status)
+- [Quick start](#quick-start)
+- [Writing an NPC](#writing-an-npc) — full frontmatter reference
+- [Getting it into Foundry](#getting-it-into-foundry)
+  - [A. Obsidian plugin](#a-obsidian-plugin)
+  - [B. CLI push](#b-cli-push)
+  - [C. Paste-once macro (no relay)](#c-paste-once-macro-no-relay)
+- [Self-hosting the relay](#self-hosting-the-relay)
+- [Development](#development)
+- [Design notes](#design-notes)
+
+---
+
+## How it works
+
+One mapper, three front-ends, one transport:
+
+```
+ Obsidian note (frontmatter + body)
+        │  app.metadataCache          gray-matter
+        ▼                                 ▼
+   ┌──────────────────────────────────────────┐
+   │  core  (TypeScript, environment-agnostic) │   human-friendly frontmatter
+   │  SystemMapper → Foundry document JSON     │   → verified projectfu schema
+   └──────────────────────────────────────────┘
+        │                                 │
+   Obsidian plugin                     otf CLI
+        │  push                            │  push
+        ▼                                 ▼
+   ┌──────────────────────────────────────────┐
+   │  transport  RelayClient (idempotent)      │
+   └──────────────────────────────────────────┘
+        │  POST /create  (keepId + override)
+        ▼
+   ThreeHats REST API relay  ──ws──►  Foundry world
+```
+
+- **`core`** does the hard part — mapping readable frontmatter (`mig: 8`,
+  `resistances: [earth]`) onto Foundry's deeply-nested, system-specific schema.
+  It's pure and environment-agnostic: the CLI feeds it `gray-matter` output, the
+  plugin feeds it Obsidian's `metadataCache`.
+- **`transport`** upserts an actor with one relay call, keyed on a deterministic
+  id (see [Design notes](#design-notes)).
+- Foundry itself is reached via the maintained
+  [ThreeHats REST API relay + module](https://github.com/ThreeHats/foundryvtt-rest-api)
+  — no custom Foundry-side code to maintain.
 
 ## Status
 
-**Phase 1 — core mapper + CLI (done).** A markdown note with human-friendly
-frontmatter becomes valid `projectfu` NPC JSON, validated against the system's
-real DataModel schema. Transport (relay) and the Obsidian plugin come next.
+| Capability | State |
+|---|---|
+| FU NPC mapper (stats, affinities, level/species/rank, HP·MP pinning, defenses, traits, description) | ✅ |
+| Embedded attacks as `basic` items | ✅ |
+| TypeScript `core` behind a `SystemMapper` interface (zero-build, strict) | ✅ |
+| `otf build` / `otf push` CLI | ✅ |
+| Relay transport — idempotent upsert | ✅ verified live |
+| Obsidian plugin (push / copy, settings) | ✅ builds & typechecks |
+| `character` actor, standalone Items, D&D 5e | ⏳ next |
 
-## Install
+## Quick start
 
 ```sh
 npm install
+node --test                                   # 14 mapper + transport tests
+node src/cli.ts build examples/goblin-skirmisher.md   # markdown → Foundry JSON
 ```
 
-## Usage
+Node 20.18+/22.6+ or newer runs the TypeScript directly (native type stripping);
+this repo is developed on Node 26. No build step.
 
-```sh
-# print JSON to stdout
-node src/cli.ts build examples/goblin-skirmisher.md
+## Writing an NPC
 
-# write <slug>.json files into a directory
-node src/cli.ts build examples/*.md --outdir dist
-```
-
-### Push to Foundry (relay)
-
-Point `otf push` at a self-hosted [ThreeHats REST API relay](https://github.com/ThreeHats/foundryvtt-rest-api-relay):
-
-```sh
-export OTF_RELAY_URL=http://your-relay-host:3010   # your relay
-export OTF_API_KEY=...                             # from the relay dashboard
-export OTF_CLIENT_ID=...                           # a connected world (GET /clients)
-node src/cli.ts push examples/*.md
-```
-
-Each push is an idempotent upsert: a deterministic Foundry `_id` is derived from
-the note's `vaultId`, sent with the relay's `keepId`+`override` create — so
-re-pushing replaces the same actor (attacks included), never duplicates.
-
-**No relay yet?** Open `foundry/import-macro.js`, paste `otf build` output into
-`docs`, and run it as a Script macro. Same idempotency, keyed on
-`flags.obsidianToFoundry.vaultId`.
-
-## NPC frontmatter reference
+A note is YAML frontmatter (the stats) plus a markdown body (the description).
+Only fields you provide are emitted — Foundry's DataModel fills every default.
 
 ```yaml
 ---
@@ -65,7 +106,7 @@ resistances: [earth]         # affinity tiers → base 1 / 2 / 3 / -1
 immunities: [poison]
 absorbs: [fire]
 vulnerabilities: [ice]
-# elements: physical air bolt dark earth fire ice light poison
+#   elements: physical air bolt dark earth fire ice light poison
 traits: Cowardly, pack tactics
 defenses: { def: 1, mdef: 0, init: 2 }   # added as derived bonuses
 hp: 320                      # optional: pins exact HP/MP (forces rank "custom")
@@ -74,26 +115,121 @@ attacks:                     # embedded "Basic Attack" items
   - name: Rusty Dagger
     attributes: [dex, dex]   # [primary, secondary] accuracy attributes
     accuracy: 7              # accuracy bonus
-    damage: 8               # damage bonus
+    damage: 8                # damage bonus
     type: melee              # melee|ranged
-    damageType: physical     # physical air bolt dark earth fire ice light poison untyped
+    damageType: physical     # elements + untyped
     defense: def             # targeted defense (def|mdef|...); default def
-    quality: "..."           # optional text; description also supported
-img: icons/creatures/...webp
+    quality: "..."           # optional; description also supported
+id: my-stable-id             # optional: pins the idempotency key (else the note path)
+img: icons/creatures/....webp
 ---
-Markdown body becomes the actor description.
+The markdown body becomes the actor's description.
 ```
 
-Only fields you provide are emitted — Foundry's DataModel fills every default.
+See `examples/` for a soldier (`goblin-skirmisher.md`) and a custom-HP boss
+(`emberwyrm-boss.md`). Invalid input is rejected with a precise message
+(e.g. `attributes.dex = 7 must be an even number in 6-12`).
 
-## Develop
+## Getting it into Foundry
 
-TypeScript, run directly via Node's native type-stripping — no build step.
+### A. Obsidian plugin
+
+The intended workflow — push the note you're editing.
+
+1. Build the plugin: `cd plugin && npm install && npm run build`.
+2. Copy `plugin/manifest.json` and `plugin/main.js` into your vault at
+   `<vault>/.obsidian/plugins/obsidian-to-foundry/` (or symlink the folder).
+3. Enable **Obsidian to Foundry** in Settings → Community plugins.
+4. In its settings, fill **Relay URL**, **API key**, **System**, and click
+   **Test relay** to list connected worlds and copy your **Client ID**.
+5. Open a note and run **Push note to Foundry** (ribbon ⚔ or command palette).
+   Also: **Copy Foundry JSON to clipboard** for the macro path.
+
+### B. CLI push
 
 ```sh
-node --test         # run the mapper tests
-npm run typecheck   # tsc --noEmit (strict, erasable-syntax-only)
+export OTF_RELAY_URL=http://your-relay-host:3010
+export OTF_API_KEY=...          # relay dashboard
+export OTF_CLIENT_ID=...        # a connected world; GET /clients lists them
+node src/cli.ts push examples/*.md
 ```
 
-Add a system by implementing the `SystemMapper` interface (`src/core/types.ts`)
-and registering it in `src/core/index.ts`.
+### C. Paste-once macro (no relay)
+
+Zero infrastructure. `node src/cli.ts build note.md`, then open
+`foundry/import-macro.js`, paste the JSON into `docs`, and run it as a Script
+macro. Same idempotency (keyed on `flags.obsidianToFoundry.vaultId`); it
+full-replaces embedded items so re-running keeps attacks in sync.
+
+## Self-hosting the relay
+
+The plugin/CLI talk to a self-hosted
+[ThreeHats REST API relay](https://github.com/ThreeHats/foundryvtt-rest-api-relay)
+(SQLite, no external DB). Minimal compose service:
+
+```yaml
+services:
+  foundry-rest-relay:
+    image: threehats/foundryvtt-rest-api-relay:latest
+    container_name: foundry-rest-relay
+    restart: unless-stopped
+    mem_limit: 2g                 # runs headless Chrome
+    environment:
+      - APP_ENV=production
+      - PORT=3010
+      - DB_TYPE=sqlite
+    volumes:
+      - foundry-rest-relay-data:/app/data   # use a NAMED volume, not a bind mount
+    ports:
+      - "3010:3010"
+volumes:
+  foundry-rest-relay-data:
+```
+
+Then: open `http://<host>:3010` → sign up → copy the API key; install the
+[Foundry module](https://github.com/ThreeHats/foundryvtt-rest-api/releases/latest/download/module.json)
+in your world and point it at the relay with that key.
+
+> Note: some storage backends pin file ownership and ignore `chmod`. If the
+> relay logs `permission denied` on `/app/data`, use a **Docker named volume**
+> (as above) rather than a host bind mount.
+
+## Development
+
+```sh
+node --test              # core mapper + transport tests (mocked relay)
+npm run typecheck        # tsc --noEmit (strict, erasableSyntaxOnly)
+cd plugin && npm run build   # bundle the Obsidian plugin (esbuild)
+```
+
+Layout:
+
+```
+src/core/          mapper — types.ts (SystemMapper), util.ts, index.ts (registry)
+  systems/fabula-ultima/   config.ts (enums), npc.ts, attacks.ts, index.ts
+src/transport/     RelayClient + deterministic foundry-id (pure JS)
+src/cli.ts         otf build / otf push
+plugin/            Obsidian plugin (reuses ../src/core + ../src/transport)
+foundry/           paste-once import macro
+tests/             node:test golden + transport tests
+examples/          sample NPC notes
+```
+
+Add a system by implementing `SystemMapper` (`src/core/types.ts`) and
+registering it in `src/core/index.ts`.
+
+## Design notes
+
+- **Idempotent upsert.** Each push derives a stable 16-char Foundry `_id` from
+  the note's `vaultId` (pure-JS hash) and sends it with the relay's
+  `keepId`+`override` create. Same note → same actor id → replaced in place,
+  never duplicated — and embedded attacks stay in sync in one call.
+- **Only non-defaults are emitted.** `projectfu` uses DataModels, so
+  `Actor.create()` fills every default; the mapper stays minimal and readable.
+- **Environment-agnostic core.** No Node- or Obsidian-specific imports in
+  `core`/`transport`; the transport's `fetch` is injectable (the plugin wraps
+  Obsidian's `requestUrl` to avoid CORS).
+
+## License
+
+MIT.
