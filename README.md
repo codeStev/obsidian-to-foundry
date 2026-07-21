@@ -1,5 +1,7 @@
 # obsidian-to-foundry
 
+[![CI](https://github.com/codeStev/obsidian-to-foundry/actions/workflows/ci.yml/badge.svg)](https://github.com/codeStev/obsidian-to-foundry/actions/workflows/ci.yml)
+
 Prep TTRPG actors as human-friendly markdown in Obsidian, then push them into
 [Foundry VTT](https://foundryvtt.com/) as real Actor documents — no more
 hand-entering statblocks in Foundry's forms.

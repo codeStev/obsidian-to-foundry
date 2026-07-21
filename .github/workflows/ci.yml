@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Test & build plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          # >= 23.6 so `node --test` runs the .ts tests without a flag (native
+          # type stripping). Dev runs on Node 26.
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            plugin/package-lock.json
+
+      # --- core: env-agnostic mapper + transport (the tests live here) ---
+      - name: Install core deps
+        run: npm ci
+      - name: Typecheck core
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+
+      # --- plugin: bundle the Obsidian front-end ---
+      - name: Install plugin deps
+        run: npm ci
+        working-directory: plugin
+      - name: Typecheck plugin
+        run: npm run typecheck
+        working-directory: plugin
+      - name: Build plugin
+        run: npm run build
+        working-directory: plugin
+
+      # --- store the installable bundle as a downloadable artifact ---
+      - name: Upload plugin bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-to-foundry-plugin
+          path: |
+            plugin/manifest.json
+            plugin/main.js
+          if-no-files-found: error
