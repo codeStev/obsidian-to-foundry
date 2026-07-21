@@ -182,3 +182,40 @@ test('omits defaulted fields (DataModel fills them)', () => {
 	assert.deepEqual(Object.keys(r.doc!.system ?? {}), []);
 	assert.equal(r.doc!.type, 'npc');
 });
+
+test('maps the full boss/elite schema (villain/role/phases/study/…)', () => {
+	const r = npc({
+		name: 'Boss',
+		villain: 'major',
+		role: 'brute',
+		phases: 3,
+		multipart: 'Head, Claws',
+		rank: 'champion',
+		replacedSoldiers: 3,
+		study: 2,
+		useEquipment: true,
+		associatedTherioforms: 'dragon',
+		pronouns: 'it/its',
+		fp: 5,
+	});
+	assert.ok(r.ok, r.errors.join('; '));
+	const s = r.doc!.system as Record<string, any>;
+	assert.equal(s.villain.value, 'major');
+	assert.equal(s.role.value, 'brute');
+	assert.equal(s.phases.value, 3);
+	assert.equal(s.multipart.value, 'Head, Claws');
+	assert.equal(s.rank.value, 'champion');
+	assert.equal(s.rank.replacedSoldiers, 3);
+	assert.equal(s.study.value, 2);
+	assert.equal(s.useEquipment.value, true);
+	assert.equal(s.associatedTherioforms, 'dragon');
+	assert.equal(s.resources.pronouns.name, 'it/its');
+	assert.equal(s.resources.fp.value, 5);
+});
+
+test('rejects out-of-range/invalid full-schema npc fields', () => {
+	assert.match(npc({ name: 'X', villain: 'ultimate' }).errors.join(' '), /villain/);
+	assert.match(npc({ name: 'X', role: 'tank' }).errors.join(' '), /role/);
+	assert.match(npc({ name: 'X', study: 9 }).errors.join(' '), /study/);
+	assert.match(npc({ name: 'X', replacedSoldiers: 99 }).errors.join(' '), /replacedSoldiers/);
+});

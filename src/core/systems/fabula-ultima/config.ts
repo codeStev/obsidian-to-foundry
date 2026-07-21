@@ -57,3 +57,14 @@ export const POTENCY = ['minor', 'medium', 'major', 'extreme'] as const;
 export const AREA = ['individual', 'small', 'large', 'huge'] as const;
 export const USES = ['consumable', 'permanent'] as const;
 export const DURATION = ['instantaneous', 'scene', 'special'] as const;
+
+// --- shared sub-model enums (damage/resource/targeting/effects) ---
+export const RESOURCES = ['hp', 'mp', 'ip', 'fp', 'exp', 'zenit'] as const;
+export const TARGETING_RULES = ['self', 'single', 'multiple', 'weapon', 'special'] as const;
+export const EFFECT_DURATION = ['none', 'startOfTurn', 'endOfTurn', 'endOfRound', 'endOfScene', 'rest'] as const;
+export const EFFECT_TRACKING = ['self', 'source'] as const;
+export const IMPROVISED_TYPES = ['minor', 'heavy', 'massive'] as const;
+
+// --- npc-specific enums ---
+export const VILLAIN = ['', 'minor', 'major', 'supreme'] as const;
+export const ROLE = ['custom', 'brute', 'hunter', 'mage', 'saboteur', 'sentinel', 'support', 'baseline'] as const;

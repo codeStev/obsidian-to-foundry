@@ -5,7 +5,7 @@
 import type { FoundryDocument, Frontmatter, MapInput, MapResult } from '../../types.ts';
 import { includes, markdownToHtml, withVaultFlag } from '../../util.ts';
 import { buildAttacks } from './attacks.ts';
-import { AFFINITY, ATTR_MAX, ATTR_MIN, ATTRIBUTES, ELEMENTS, LEVEL_MAX, LEVEL_MIN, RANKS, SPECIES } from './config.ts';
+import { AFFINITY, ATTR_MAX, ATTR_MIN, ATTRIBUTES, ELEMENTS, LEVEL_MAX, LEVEL_MIN, RANKS, ROLE, SPECIES, VILLAIN } from './config.ts';
 
 export function mapNpc({ frontmatter: fm, body, vaultId, name: noteName, resolve }: MapInput): MapResult {
 	const errors: string[] = [];
@@ -90,6 +90,43 @@ export function mapNpc({ frontmatter: fm, body, vaultId, name: noteName, resolve
 		system['traits'] = { value: Array.isArray(fm['traits']) ? fm['traits'].join(', ') : String(fm['traits']) };
 	}
 
+	// --- villain / role / phases / multipart (boss & elite fields) ---
+	if (fm['villain'] != null) {
+		if (!includes(VILLAIN, fm['villain'])) errors.push(`villain "${String(fm['villain'])}" invalid. One of: ${VILLAIN.filter(Boolean).join(', ')} (or omit).`);
+		else system['villain'] = { value: fm['villain'] };
+	}
+	if (fm['role'] != null) {
+		if (!includes(ROLE, fm['role'])) errors.push(`role "${String(fm['role'])}" invalid. One of: ${ROLE.join(', ')}.`);
+		else system['role'] = { value: fm['role'] };
+	}
+	if (fm['phases'] != null) {
+		const v = intOf(fm['phases'], errors, 'phases');
+		if (v != null && v < 1) errors.push('phases must be >= 1.');
+		else if (v != null) system['phases'] = { value: v };
+	}
+	if (fm['multipart'] != null) system['multipart'] = { value: String(fm['multipart']) };
+
+	// --- rank.replacedSoldiers (an elite/champion replaces N soldiers) ---
+	if (fm['replacedSoldiers'] != null) {
+		const v = intOf(fm['replacedSoldiers'], errors, 'replacedSoldiers');
+		if (v != null && (v < 0 || v > 6)) errors.push('replacedSoldiers must be 0-6.');
+		else if (v != null) system['rank'] = { ...(system['rank'] as object ?? {}), replacedSoldiers: v };
+	}
+
+	// --- study / equipment / therioforms / pronouns / fabula points ---
+	if (fm['study'] != null) {
+		const v = intOf(fm['study'], errors, 'study');
+		if (v != null && (v < 0 || v > 3)) errors.push('study must be 0-3.');
+		else if (v != null) system['study'] = { value: v };
+	}
+	if (typeof fm['useEquipment'] === 'boolean') system['useEquipment'] = { value: fm['useEquipment'] };
+	if (fm['associatedTherioforms'] != null) system['associatedTherioforms'] = String(fm['associatedTherioforms']);
+	if (fm['pronouns'] != null) mergeResource(system, 'pronouns', { name: String(fm['pronouns']) });
+	if (fm['fp'] != null) {
+		const v = intOf(fm['fp'], errors, 'fp');
+		if (v != null) mergeResource(system, 'fp', { value: v });
+	}
+
 	// --- description from body ---
 	const html = markdownToHtml(body);
 	if (html) system['description'] = html;
@@ -134,6 +171,13 @@ function buildAffinities(fm: Frontmatter, errors: string[], warnings: string[]):
 		}
 	}
 	return any ? out : null;
+}
+
+/** Merge into system.resources.<key> without clobbering an existing hp/mp pin. */
+function mergeResource(system: Record<string, unknown>, key: string, value: Record<string, unknown>): void {
+	const res = (system['resources'] as Record<string, unknown> | undefined) ?? {};
+	res[key] = { ...((res[key] as object) ?? {}), ...value };
+	system['resources'] = res;
 }
 
 function pick(obj: Frontmatter, keys: readonly string[]): Record<string, unknown> | null {
