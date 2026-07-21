@@ -51,3 +51,9 @@ export type DamageType = (typeof DAMAGE_TYPES)[number];
 // Attack's targeted defense. Usually def/mdef; attribute-based defenses exist too.
 export const DEFENSES = ['def', 'mdef', 'dex', 'ins', 'mig', 'wlp'] as const;
 export type Defense = (typeof DEFENSES)[number];
+
+// --- spell / ritual / project enums ---
+export const POTENCY = ['minor', 'medium', 'major', 'extreme'] as const;
+export const AREA = ['individual', 'small', 'large', 'huge'] as const;
+export const USES = ['consumable', 'permanent'] as const;
+export const DURATION = ['instantaneous', 'scene', 'special'] as const;

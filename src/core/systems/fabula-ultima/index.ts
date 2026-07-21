@@ -2,8 +2,11 @@
 // to the right document mapper. NPCs first; character/party/stash and Items
 // follow (see ROADMAP.md).
 import type { MapInput, MapResult, PullInput, PullResult, SystemMapper } from '../../types.ts';
+import { mapHeroic, mapMiscAbility, mapSkill, mapSpell } from './abilities.ts';
 import { SYSTEM_ID } from './config.ts';
+import { mapConsumable, mapProject, mapTreasure } from './consumables.ts';
 import { mapAccessory, mapArmor, mapCustomWeapon, mapShield, mapWeapon } from './equipment.ts';
+import { mapClass, mapClassFeature, mapOptionalFeature, mapRitual } from './features.ts';
 import { mapBasicItem } from './item.ts';
 import { mapNpc } from './npc.ts';
 import { renderActor } from './reverse.ts';
@@ -11,11 +14,26 @@ import { renderActor } from './reverse.ts';
 const mappers: Record<string, (input: MapInput) => MapResult> = {
 	npc: mapNpc,
 	basic: mapBasicItem,
+	// equipment
 	weapon: mapWeapon,
 	customWeapon: mapCustomWeapon,
 	armor: mapArmor,
 	shield: mapShield,
 	accessory: mapAccessory,
+	// consumables & loot
+	consumable: mapConsumable,
+	treasure: mapTreasure,
+	project: mapProject,
+	// abilities & spells
+	spell: mapSpell,
+	skill: mapSkill,
+	heroic: mapHeroic,
+	miscAbility: mapMiscAbility,
+	// classes & features
+	class: mapClass,
+	classFeature: mapClassFeature,
+	optionalFeature: mapOptionalFeature,
+	ritual: mapRitual,
 };
 
 export const fabulaUltima: SystemMapper = {

@@ -56,3 +56,76 @@ test('a weapon item is flagged as an Item document', () => {
 	const flags = item({ 'fu-type': 'weapon', name: 'X' }).doc!.flags as any;
 	assert.equal(flags.obsidianToFoundry.documentClass, 'Item');
 });
+
+// --- consumables & loot ---
+
+test('consumable maps ipCost + subtype + summary', () => {
+	const r = item({ 'fu-type': 'consumable', name: 'Potion', ipCost: 3, subtype: 'potion', summary: 'Heals.' }, 'Red brew.');
+	assert.equal(r.doc!.type, 'consumable');
+	const s = r.doc!.system as Record<string, any>;
+	assert.equal(s.ipCost.value, 3);
+	assert.equal(s.subtype.value, 'potion');
+	assert.equal(s.summary.value, 'Heals.');
+	assert.match(s.description, /Red brew/);
+});
+
+test('treasure maps cost/quantity/origin', () => {
+	const s = sys({ 'fu-type': 'treasure', name: 'Gem', cost: 500, quantity: 2, origin: 'Dragon hoard' });
+	assert.equal(s.cost.value, 500);
+	assert.equal(s.quantity.value, 2);
+	assert.equal(s.origin.value, 'Dragon hoard');
+});
+
+test('project maps potency/area/flawed with enum validation', () => {
+	const s = sys({ 'fu-type': 'project', name: 'Bomb', potency: 'major', area: 'small', flawed: true });
+	assert.equal(s.potency.value, 'major');
+	assert.equal(s.area.value, 'small');
+	assert.equal(s.isFlawed.value, true);
+	assert.equal(item({ 'fu-type': 'project', name: 'X', potency: 'godlike' }).ok, false);
+});
+
+// --- abilities & spells ---
+
+test('spell uses V1 attributes and an mp cost', () => {
+	const s = sys({ 'fu-type': 'spell', name: 'Fireball', attributes: ['ins', 'mig'], accuracy: 0, defense: 'mdef', duration: 'instantaneous', offensive: true, mpCost: 10 });
+	assert.deepEqual(s.attributes, { primary: { value: 'ins' }, secondary: { value: 'mig' } });
+	assert.deepEqual(s.cost, { resource: 'mp', amount: 10 });
+	assert.equal(s.defense, 'mdef');
+	assert.equal(s.isOffensive.value, true);
+});
+
+test('skill uses V2 attributes (plain strings) and a plain accuracy', () => {
+	const s = sys({ 'fu-type': 'skill', name: 'Reflexes', attributes: ['dex', 'ins'], defense: 'def', accuracy: 'DEX + INS' });
+	assert.deepEqual(s.attributes, { primary: 'dex', secondary: 'ins' });
+	assert.equal(s.accuracy, 'DEX + INS');
+});
+
+test('heroic + miscAbility map their headline fields', () => {
+	assert.equal(sys({ 'fu-type': 'heroic', name: 'H', class: 'Rogue', requirement: 'Level 6' }).requirement.value, 'Level 6');
+	assert.equal(sys({ 'fu-type': 'miscAbility', name: 'M', weight: 2, hasClock: true }).hasClock.value, true);
+});
+
+// --- classes & features ---
+
+test('class maps level + benefits (resources/martials/rituals)', () => {
+	const s = sys({ 'fu-type': 'class', name: 'Elementalist', level: 10, mp: true, rituals: ['elementalism'], martials: ['ranged'] });
+	assert.deepEqual(s.level, { max: 10 });
+	assert.equal(s.benefits.resources.mp.value, true);
+	assert.equal(s.benefits.rituals.elementalism.value, true);
+	assert.equal(s.benefits.martials.ranged.value, true);
+	assert.equal(item({ 'fu-type': 'class', name: 'X', rituals: ['wizardry'] }).ok, false);
+});
+
+test('ritual uses V2 attributes and a plain modifier', () => {
+	const s = sys({ 'fu-type': 'ritual', name: 'Purify', attributes: ['ins', 'wlp'], modifier: 2, potency: 'minor', area: 'individual' });
+	assert.deepEqual(s.attributes, { primary: 'ins', secondary: 'wlp' });
+	assert.equal(s.modifier, 2);
+	assert.equal(s.potency.value, 'minor');
+});
+
+test('classFeature/optionalFeature carry featureType + description', () => {
+	const s = sys({ 'fu-type': 'classFeature', name: 'Arcana', featureType: 'projectfu.arcanum' }, 'An arcanum.');
+	assert.equal(s.featureType, 'projectfu.arcanum');
+	assert.match(s.description, /An arcanum/);
+	assert.equal(item({ 'fu-type': 'optionalFeature', name: 'Q' }).doc!.type, 'optionalFeature');
+});

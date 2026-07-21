@@ -75,7 +75,8 @@ One mapper, three front-ends, one transport:
 | Standalone `basic` Items (attack notes pushed on their own) | ✅ verified live |
 | Pull (Foundry → Obsidian): read-only mirror of character/party/stash/npc | ✅ verified live |
 | Journals — note → one-page entry, folder → multi-page entry | ✅ verified live |
-| More Item types (weapon/armor/spell/skill/…), compendium push, D&D 5e | ⏳ in progress |
+| Item types — equipment, consumables/loot, abilities/spells, classes/features (17 total) | ✅ verified live |
+| Compendium push, D&D 5e | ⏳ next |
 
 ## Quick start
 
@@ -158,6 +159,26 @@ embeds it. Same note, two uses: embedded via a link, or pushed directly.
 See `examples/` for a soldier (`goblin-skirmisher.md`, inline attacks), a
 custom-HP boss (`emberwyrm-boss.md`), and a link-based NPC (`goblin-raider.md`
 with `Attacks/`).
+
+## Item types
+
+Any note with one of these `fu-type`s becomes a standalone Foundry **Item**
+(push it, or a whole folder). Only the fields you provide are emitted; Foundry's
+DataModel fills every default.
+
+| Group | `fu-type` | Common fields |
+|---|---|---|
+| Attacks | `basic` | `attributes` `accuracy` `damage` `type` `damageType` `defense` `quality` |
+| Equipment | `weapon` · `customWeapon` · `armor` · `shield` · `accessory` | `cost` `quality` `martial` `def` `mdef` `init`; weapons/shields add `attributes` `accuracy` `damage` `category` `hands` `damageType`; armor `def`/`mdef` take a `defAttribute` |
+| Consumables & loot | `consumable` · `treasure` · `project` | `ipCost` `subtype`; `cost` `quantity` `origin`; `potency` `area` `flawed` |
+| Abilities & spells | `spell` · `skill` · `heroic` · `miscAbility` | `attributes` `defense` `class` `duration` `mpCost` `opportunity` `traits`; skills use plain-text `accuracy`; `requirement`; `hasClock` |
+| Classes & features | `class` · `classFeature` · `optionalFeature` · `ritual` | `level`, benefit flags (`mp`/`hp`/`ip`, `martials`, `rituals`); `featureType`; rituals add `attributes` `modifier` `potency` `area` |
+
+All items also take `summary`, `source`, `img`, and a markdown body →
+`description`. Invalid enum values are rejected with a precise message. See
+`examples/Items/` for a weapon, armor, accessory, spell, skill, class,
+consumable, and ritual. (Deep embedded sub-models — damage/resource/targeting
+tables — are left to Foundry for now; author those on the sheet.)
 
 ## Journals
 
