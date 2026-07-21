@@ -1,0 +1,52 @@
+name: Release plugin
+
+# Cut a release by pushing a version tag, e.g.:
+#   (bump plugin/manifest.json "version" first) then
+#   git tag 1.0.0 && git push origin 1.0.0
+# Obsidian's community list expects the tag to equal manifest.json's version
+# (no "v" prefix); "v1.0.0" also works for a plain GitHub release.
+on:
+  push:
+    tags:
+      - "v*"        # v1.2.3
+      - "[0-9]*"    # 1.2.3 (Obsidian convention — no v prefix)
+
+permissions:
+  contents: write   # required to create the release
+
+jobs:
+  release:
+    name: Build & draft release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: plugin/package-lock.json
+
+      - name: Build plugin
+        run: npm ci && npm run build
+        working-directory: plugin
+
+      - name: Check tag matches manifest version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          manifest="$(node -p "require('./plugin/manifest.json').version")"
+          echo "tag=$tag  manifest=$manifest"
+          if [ "$tag" != "$manifest" ]; then
+            echo "::warning::tag ($tag) != manifest version ($manifest). Obsidian expects them to match."
+          fi
+
+      - name: Create draft release with the bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --draft \
+            --generate-notes \
+            plugin/manifest.json plugin/main.js
