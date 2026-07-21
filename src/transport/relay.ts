@@ -64,8 +64,14 @@ export class RelayClient {
 		this.#fetch = fetchImpl;
 	}
 
-	/** Idempotent upsert of a document (Actor/Item/JournalEntry) keyed on vaultId. */
-	async push(doc: FoundryDocument): Promise<PushResult> {
+	/**
+	 * Idempotent upsert of a document (Actor/Item/JournalEntry) keyed on vaultId.
+	 * With `opts.pack`, the document is upserted into that compendium instead of
+	 * the world (via /execute-js — the relay's /create can't target a pack).
+	 */
+	async push(doc: FoundryDocument, opts?: { pack?: string }): Promise<PushResult> {
+		if (opts?.pack) return this.#pushToPack(doc, opts.pack);
+
 		const info = (doc.flags as Record<string, { vaultId?: string; documentClass?: string }> | undefined)?.[MODULE_FLAG];
 		const vaultId = info?.vaultId ?? '';
 		const entityType = info?.documentClass ?? 'Actor';
@@ -105,6 +111,34 @@ export class RelayClient {
 			await this.#fetch(`${this.#url('delete')}&uuid=${encodeURIComponent(uuid)}`, { method: 'DELETE', headers: { 'x-api-key': this.#config.apiKey } });
 		} catch {
 			// no prior copy, or delete unsupported — the create still runs
+		}
+	}
+
+	/**
+	 * Upsert a document into a compendium pack. The relay's /create only targets
+	 * the world, so this runs a small idempotent script via /execute-js:
+	 * delete-by-id (clears stale embedded docs), then create with keepId in the
+	 * pack. Requires the GM to enable "execute-js" in the REST API module.
+	 */
+	async #pushToPack(doc: FoundryDocument, pack: string): Promise<PushResult> {
+		const info = (doc.flags as Record<string, { vaultId?: string; documentClass?: string }> | undefined)?.[MODULE_FLAG];
+		const vaultId = info?.vaultId ?? '';
+		const entityType = info?.documentClass ?? 'Actor';
+		const foundryId = stableFoundryId(vaultId);
+		const data = { ...doc, _id: foundryId };
+		const script = packUpsertScript(entityType, pack, foundryId, data);
+
+		try {
+			const res = await this.#fetch(this.#url('execute-js'), {
+				method: 'POST',
+				headers: { 'x-api-key': this.#config.apiKey, 'Content-Type': 'application/json' },
+				body: JSON.stringify({ script }),
+			});
+			const body = (await res.json().catch(() => undefined)) as { success?: boolean; error?: string; result?: unknown } | undefined;
+			const ok = res.ok && body?.success !== false;
+			return { ok, vaultId, foundryId, documentClass: entityType, status: res.status, body, error: ok ? undefined : body?.error ?? bodyError(body, res.status) };
+		} catch (err) {
+			return { ok: false, vaultId, foundryId, documentClass: entityType, status: 0, error: err instanceof Error ? err.message : String(err) };
 		}
 	}
 
@@ -161,4 +195,26 @@ function toHit(r: unknown): SearchHit {
 function bodyError(body: unknown, status: number): string {
 	if (body && typeof body === 'object' && 'error' in body) return String((body as { error: unknown }).error);
 	return `relay responded ${status}`;
+}
+
+/**
+ * A self-contained script (run Foundry-side via /execute-js) that idempotently
+ * upserts one document into a compendium pack: delete any prior copy with our
+ * deterministic id (also clears stale embedded docs), then create with keepId.
+ * Values are JSON-embedded — the data is ours, not user-supplied JS.
+ */
+function packUpsertScript(entityType: string, pack: string, id: string, data: unknown): string {
+	return [
+		`const entityType = ${JSON.stringify(entityType)};`,
+		`const packId = ${JSON.stringify(pack)};`,
+		`const id = ${JSON.stringify(id)};`,
+		`const data = ${JSON.stringify(data)};`,
+		`const cls = getDocumentClass(entityType);`,
+		`const pack = game.packs.get(packId);`,
+		`if (!pack) return { error: "Compendium not found: " + packId };`,
+		`if (pack.locked) return { error: "Compendium is locked: " + packId };`,
+		`if (pack.index.get(id) || (await pack.getDocument(id))) { await cls.deleteDocuments([id], { pack: packId }); }`,
+		`const created = await cls.create(data, { pack: packId, keepId: true });`,
+		`return { uuid: created?.uuid };`,
+	].join('\n');
 }

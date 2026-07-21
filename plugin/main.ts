@@ -19,9 +19,11 @@ interface OtfSettings {
 	pullFolder: string;
 	/** Comma-separated actor subtypes to pull (character/party/stash/npc). */
 	pullTypes: string;
+	/** Compendium pack id for "Push note to compendium" (e.g. world.my-bestiary). */
+	pack: string;
 }
 
-const DEFAULT_SETTINGS: OtfSettings = { relayUrl: '', apiKey: '', clientId: '', system: 'projectfu', pullFolder: 'Actors', pullTypes: 'character,party,stash' };
+const DEFAULT_SETTINGS: OtfSettings = { relayUrl: '', apiKey: '', clientId: '', system: 'projectfu', pullFolder: 'Actors', pullTypes: 'character,party,stash', pack: '' };
 
 export default class OtfPlugin extends Plugin {
 	settings: OtfSettings = { ...DEFAULT_SETTINGS };
@@ -31,6 +33,14 @@ export default class OtfPlugin extends Plugin {
 
 		this.addRibbonIcon('swords', 'Push note to Foundry', () => void this.pushActive());
 		this.addCommand({ id: 'push-active-note', name: 'Push active note to Foundry', callback: () => void this.pushActive() });
+		this.addCommand({
+			id: 'push-active-to-compendium',
+			name: 'Push active note to compendium (from settings)',
+			callback: () => {
+				if (this.settings.pack) void this.pushActive(this.settings.pack);
+				else new Notice('otf: set a "Compendium pack" in settings first.', 8000);
+			},
+		});
 		this.addCommand({ id: 'copy-foundry-json', name: 'Copy Foundry JSON to clipboard', callback: () => void this.copyActive() });
 		this.addCommand({
 			id: 'push-current-folder',
@@ -95,7 +105,7 @@ export default class OtfPlugin extends Plugin {
 		return (t) => map.get(t) ?? null;
 	}
 
-	async pushActive(): Promise<void> {
+	async pushActive(pack?: string): Promise<void> {
 		const file = this.app.workspace.getActiveFile();
 		if (!file) {
 			new Notice('otf: no active note.');
@@ -116,9 +126,9 @@ export default class OtfPlugin extends Plugin {
 			new Notice('otf: set relay URL, API key, and client ID in settings first.', 8000);
 			return;
 		}
-		new Notice(`otf: pushing "${res.doc.name}"…`);
-		const r = await new RelayClient(cfg, requestUrlFetch).push(res.doc);
-		if (r.ok) new Notice(`otf: pushed "${res.doc.name}" → ${r.documentClass}.${r.foundryId}`);
+		new Notice(`otf: pushing "${res.doc.name}"${pack ? ` to ${pack}` : ''}…`);
+		const r = await new RelayClient(cfg, requestUrlFetch).push(res.doc, { pack });
+		if (r.ok) new Notice(`otf: pushed "${res.doc.name}" → ${r.documentClass}.${r.foundryId}${pack ? ` in ${pack}` : ''}`);
 		else new Notice(`otf: push failed — ${r.error}`, 10000);
 	}
 
@@ -427,6 +437,16 @@ class OtfSettingTab extends PluginSettingTab {
 			.addText((t) =>
 				t.setValue(this.plugin.settings.pullTypes).onChange(async (v) => {
 					this.plugin.settings.pullTypes = v.trim() || 'character,party,stash';
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName('Compendium pack')
+			.setDesc('Pack id for "Push note to compendium" (e.g. world.my-bestiary). Requires execute-js enabled in the REST API module.')
+			.addText((t) =>
+				t.setPlaceholder('world.my-bestiary').setValue(this.plugin.settings.pack).onChange(async (v) => {
+					this.plugin.settings.pack = v.trim();
 					await this.plugin.saveSettings();
 				}),
 			);

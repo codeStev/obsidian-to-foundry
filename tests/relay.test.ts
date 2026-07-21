@@ -15,6 +15,36 @@ test('stableFoundryId is deterministic and a valid 16-char Foundry id', () => {
 	assert.match(a, /^[A-Za-z0-9]{16}$/);
 });
 
+test('push --pack routes through /execute-js with an idempotent upsert script', async () => {
+	let captured: { url: string; init: RequestInit } | undefined;
+	const fakeFetch = async (url: string, init?: RequestInit) => {
+		captured = { url, init: init! };
+		return new Response(JSON.stringify({ success: true, result: { uuid: 'Item.x' } }), { status: 200 });
+	};
+	const client = new RelayClient({ baseUrl: 'http://host:3010', apiKey: 'KEY', clientId: 'w1' }, fakeFetch);
+	const item = mapNote({ systemId: 'projectfu', frontmatter: { 'fu-type': 'weapon', name: 'Iron Sword' } as Frontmatter, vaultId: 'items/iron-sword' }).doc!;
+
+	const r = await client.push(item, { pack: 'world.my-bestiary' });
+	assert.ok(r.ok);
+	assert.equal(captured!.url, 'http://host:3010/execute-js?clientId=w1');
+	const script = JSON.parse(String(captured!.init.body)).script as string;
+	assert.match(script, /const entityType = "Item"/);
+	assert.match(script, /getDocumentClass\(entityType\)/);
+	assert.match(script, /const packId = "world\.my-bestiary"/);
+	assert.match(script, /deleteDocuments/); // delete-first for idempotency
+	assert.match(script, /keepId: true/);
+	assert.match(script, new RegExp(stableFoundryId('items/iron-sword'))); // deterministic id embedded
+});
+
+test('push --pack surfaces a disabled/error result from execute-js', async () => {
+	const fakeFetch = async () => new Response(JSON.stringify({ success: false, error: 'execute-js is disabled' }), { status: 200 });
+	const client = new RelayClient({ baseUrl: 'http://host:3010', apiKey: 'K', clientId: 'w' }, fakeFetch);
+	const item = mapNote({ systemId: 'projectfu', frontmatter: { 'fu-type': 'weapon', name: 'X' } as Frontmatter, vaultId: 'i/x' }).doc!;
+	const r = await client.push(item, { pack: 'world.p' });
+	assert.equal(r.ok, false);
+	assert.match(r.error!, /disabled/);
+});
+
 test('push posts an idempotent upsert to /create', async () => {
 	let captured: { url: string; init: RequestInit } | undefined;
 	const fakeFetch = async (url: string, init?: RequestInit) => {

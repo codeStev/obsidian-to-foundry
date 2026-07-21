@@ -76,7 +76,8 @@ One mapper, three front-ends, one transport:
 | Pull (Foundry → Obsidian): read-only mirror of character/party/stash/npc | ✅ verified live |
 | Journals — note → one-page entry, folder → multi-page entry | ✅ verified live |
 | Item types — equipment, consumables/loot, abilities/spells, classes/features (17 total) | ✅ verified live |
-| Compendium push, D&D 5e | ⏳ next |
+| Compendium push (`--pack`, via execute-js) | ✅ built (needs execute-js enabled) |
+| D&D 5e | ⏳ next |
 
 ## Quick start
 
@@ -294,6 +295,24 @@ node src/cli.ts pull --type character,party,stash --outdir vault/Actors
 > `/get` returns Foundry's *stored* data, so derived values (HP/MP max, combat
 > defenses) aren't in the payload — the renderer recomputes max from the model
 > formula and shows stored values otherwise.
+
+## Compendium packs
+
+By default everything is pushed into the **world**. To build a reusable
+**compendium** (a bestiary, an item catalogue) instead, target a pack:
+
+```sh
+node src/cli.ts push examples/Items --pack world.my-bestiary
+```
+
+or set **Compendium pack** in the plugin settings and run *Push active note to
+compendium*. Upserts are idempotent (delete-by-id then create with keepId), so
+re-pushing updates in place.
+
+> The relay's `/create` can't target a compendium, so pack pushes run a tiny
+> upsert script through the relay's **`/execute-js`** endpoint. That endpoint is
+> **disabled by default** — a GM must enable *execute-js* in the ThreeHats REST
+> API module settings. The target pack must exist and be unlocked.
 
 ## Self-hosting the relay
 

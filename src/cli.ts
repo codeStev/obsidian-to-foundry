@@ -37,6 +37,8 @@ Options:
   --type <list>      pull: actor subtypes, comma-separated (default: character,party,stash)
   --journal          bundle the inputs into ONE multi-page JournalEntry
   --name <name>      --journal: the entry name (default: input folder name)
+  --pack <id>        push: upsert into a compendium pack (e.g. world.my-bestiary)
+                     instead of the world; needs execute-js enabled in the relay
   --relay <url>      push/pull: relay base URL   (env OTF_RELAY_URL)
   --api-key <key>    push/pull: relay x-api-key   (env OTF_API_KEY)
   --client-id <id>   push/pull: connected world id (env OTF_CLIENT_ID)
@@ -51,6 +53,7 @@ interface Options {
 	type?: string;
 	journal?: boolean;
 	name?: string;
+	pack?: string;
 	relay?: string;
 	apiKey?: string;
 	clientId?: string;
@@ -87,6 +90,7 @@ async function main(argv: string[]): Promise<number> {
 		else if (a === '--type') opts.type = args[++i];
 		else if (a === '--journal') opts.journal = true;
 		else if (a === '--name') opts.name = args[++i];
+		else if (a === '--pack') opts.pack = args[++i];
 		else if (a === '--relay') opts.relay = args[++i];
 		else if (a === '--api-key') opts.apiKey = args[++i];
 		else if (a === '--client-id') opts.clientId = args[++i];
@@ -133,9 +137,9 @@ async function runJournal(cmd: string, inputs: string[], files: string[], opts: 
 		process.stderr.write(`${config.error}\n`);
 		return 1;
 	}
-	const r = await new RelayClient(config).push(m.doc);
+	const r = await new RelayClient(config).push(m.doc, { pack: opts.pack });
 	if (r.ok) {
-		process.stderr.write(`  ✓ pushed ${entryName} (${m.doc.pages?.length ?? 0} pages) → ${r.documentClass}.${r.foundryId}\n`);
+		process.stderr.write(`  ✓ pushed ${entryName} (${m.doc.pages?.length ?? 0} pages) → ${r.documentClass}.${r.foundryId}${opts.pack ? ` in ${opts.pack}` : ''}\n`);
 		return 0;
 	}
 	process.stderr.write(`  ✗ push failed ${entryName}: ${r.error}\n`);
@@ -175,8 +179,8 @@ async function runPush(files: string[], opts: Options, resolver: NoteResolver): 
 			failed++;
 			continue;
 		}
-		const r = await client.push(m.result.doc);
-		if (r.ok) process.stderr.write(`  ✓ pushed ${m.stem} → ${r.documentClass}.${r.foundryId} (vaultId: ${r.vaultId})\n`);
+		const r = await client.push(m.result.doc, { pack: opts.pack });
+		if (r.ok) process.stderr.write(`  ✓ pushed ${m.stem} → ${r.documentClass}.${r.foundryId}${opts.pack ? ` in ${opts.pack}` : ''} (vaultId: ${r.vaultId})\n`);
 		else {
 			process.stderr.write(`  ✗ push failed ${m.stem}: ${r.error}\n`);
 			failed++;
