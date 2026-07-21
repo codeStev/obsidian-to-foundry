@@ -1,11 +1,11 @@
 # Roadmap & Architecture — Obsidian → Foundry (Actors & Items)
 
-Companion to `CLAUDE.md`. `CLAUDE.md` holds the concept and scope; this file
-holds the concrete architecture and the risk-ordered build plan.
+The concrete architecture and the risk-ordered build plan. (See the README for
+the concept and usage.)
 
-## Correction to the original transport assumption
+## Correction to an early transport assumption
 
-`CLAUDE.md` says the Obsidian plugin "POSTs finished document JSON to the
+An early design had the Obsidian plugin "POST finished document JSON to the
 Foundry module." A Foundry module runs **client-side in the browser** and
 Foundry exposes **no inbound HTTP API**, so a module cannot receive a POST.
 The community solves this with a **relay**: the module connects *out* over

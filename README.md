@@ -7,8 +7,8 @@ hand-entering statblocks in Foundry's forms.
 **First target: Fabula Ultima (`projectfu`) NPCs.** D&D 5e and more to follow.
 
 > Journals are already well served (md-to-journal, lava-flow, …). The gap is
-> **Actors and Items** — that's what this fills. See [`CLAUDE.md`](CLAUDE.md) for
-> the rationale and [`ROADMAP.md`](ROADMAP.md) for the plan.
+> **Actors and Items** — that's what this fills. See [`ROADMAP.md`](ROADMAP.md)
+> for the architecture and plan.
 
 ---
 

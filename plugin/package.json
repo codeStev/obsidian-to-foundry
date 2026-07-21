@@ -2,6 +2,7 @@
   "name": "obsidian-to-foundry-plugin",
   "version": "0.0.1",
   "private": true,
+  "license": "MIT",
   "description": "Obsidian front-end for obsidian-to-foundry: push actors written as markdown into Foundry VTT.",
   "scripts": {
     "dev": "node esbuild.config.mjs",
