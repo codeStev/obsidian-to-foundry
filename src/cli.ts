@@ -12,8 +12,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import matter from 'gray-matter';
-import type { FoundryDocument, Frontmatter, MapResult, NoteResolver, ResolvedNote } from './core/index.ts';
-import { mapNote, renderNote, slugify, spliceManagedBlock } from './core/index.ts';
+import type { FoundryDocument, Frontmatter, JournalSource, MapResult, NoteResolver, ResolvedNote } from './core/index.ts';
+import { buildJournalEntry, mapNote, renderNote, slugify, spliceManagedBlock } from './core/index.ts';
 import type { RelayConfig } from './transport/index.ts';
 import { RelayClient } from './transport/index.ts';
 
@@ -24,6 +24,10 @@ Usage:
   otf push  <note.md|dir> [more ...] [options]     map + upsert into Foundry
   otf pull  [options]                              mirror Foundry actors into notes
 
+  # journals: a single note with "type: journal" pushes as a one-page entry;
+  # bundle a folder into ONE multi-page entry with --journal:
+  otf push --journal <dir> [--name <entry>]        folder -> one JournalEntry
+
 Options:
   --system <id>      Foundry system id (default: projectfu, or note "system" frontmatter)
   --vault <dir>      vault root for resolving [[links]] (default: cwd)
@@ -31,6 +35,8 @@ Options:
                      pull: root for mirrored notes (default: <vault>/Actors)
   --out <file>       build: write a single note's JSON to <file>
   --type <list>      pull: actor subtypes, comma-separated (default: character,party,stash)
+  --journal          bundle the inputs into ONE multi-page JournalEntry
+  --name <name>      --journal: the entry name (default: input folder name)
   --relay <url>      push/pull: relay base URL   (env OTF_RELAY_URL)
   --api-key <key>    push/pull: relay x-api-key   (env OTF_API_KEY)
   --client-id <id>   push/pull: connected world id (env OTF_CLIENT_ID)
@@ -43,6 +49,8 @@ interface Options {
 	outdir?: string;
 	out?: string;
 	type?: string;
+	journal?: boolean;
+	name?: string;
 	relay?: string;
 	apiKey?: string;
 	clientId?: string;
@@ -77,6 +85,8 @@ async function main(argv: string[]): Promise<number> {
 		else if (a === '--outdir') opts.outdir = args[++i];
 		else if (a === '--out') opts.out = args[++i];
 		else if (a === '--type') opts.type = args[++i];
+		else if (a === '--journal') opts.journal = true;
+		else if (a === '--name') opts.name = args[++i];
 		else if (a === '--relay') opts.relay = args[++i];
 		else if (a === '--api-key') opts.apiKey = args[++i];
 		else if (a === '--client-id') opts.clientId = args[++i];
@@ -101,7 +111,35 @@ async function main(argv: string[]): Promise<number> {
 	const vaultRoot = resolve(opts.vault ?? process.cwd());
 	const resolver = buildResolver(vaultRoot);
 
+	if (opts.journal) return runJournal(cmd, inputs, files, opts);
 	return cmd === 'build' ? runBuild(files, opts, resolver) : runPush(files, opts, resolver);
+}
+
+/** Bundle every input note into ONE multi-page JournalEntry (folder = entry). */
+async function runJournal(cmd: string, inputs: string[], files: string[], opts: Options): Promise<number> {
+	const entryName = opts.name ?? (basename(inputs[0]!.replace(/[/\\]+$/, ''), extname(inputs[0]!)) || 'Journal');
+	const vaultId = slugify(`journal/${entryName}`);
+	const sources: JournalSource[] = files.map((f) => ({ name: basename(f, extname(f)), body: matter(readFileSync(f, 'utf8')).content }));
+	const m = buildJournalEntry({ name: entryName, vaultId, sources });
+	for (const w of m.warnings) process.stderr.write(`  ⚠ ${entryName}: ${w}\n`);
+	if (!m.ok || !m.doc) {
+		logErr(entryName, m.errors);
+		return 1;
+	}
+	if (cmd === 'build') return emit({ stem: entryName, vaultId, result: m }, opts, false) ? 0 : 1;
+
+	const config = resolveRelayConfig(opts);
+	if ('error' in config) {
+		process.stderr.write(`${config.error}\n`);
+		return 1;
+	}
+	const r = await new RelayClient(config).push(m.doc);
+	if (r.ok) {
+		process.stderr.write(`  ✓ pushed ${entryName} (${m.doc.pages?.length ?? 0} pages) → ${r.documentClass}.${r.foundryId}\n`);
+		return 0;
+	}
+	process.stderr.write(`  ✗ push failed ${entryName}: ${r.error}\n`);
+	return 1;
 }
 
 function runBuild(files: string[], opts: Options, resolver: NoteResolver): number {

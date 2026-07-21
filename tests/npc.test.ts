@@ -179,6 +179,6 @@ test('maps a standalone basic item (fu-type: basic → Item)', () => {
 test('omits defaulted fields (DataModel fills them)', () => {
 	const r = npc({ name: 'Minimal' });
 	assert.ok(r.ok);
-	assert.deepEqual(Object.keys(r.doc!.system), []);
+	assert.deepEqual(Object.keys(r.doc!.system ?? {}), []);
 	assert.equal(r.doc!.type, 'npc');
 });

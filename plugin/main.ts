@@ -5,8 +5,8 @@
 // pre-resolved via metadataCache into the sync NoteResolver core expects.
 import type { TAbstractFile } from 'obsidian';
 import { Menu, Notice, Plugin, PluginSettingTab, Setting, TFile, TFolder, normalizePath, requestUrl } from 'obsidian';
-import type { FoundryDocument, Frontmatter, MapResult, NoteResolver, ResolvedNote } from '../src/core/index.ts';
-import { mapNote, parseWikiLink, renderNote, spliceManagedBlock } from '../src/core/index.ts';
+import type { FoundryDocument, Frontmatter, JournalSource, MapResult, NoteResolver, ResolvedNote } from '../src/core/index.ts';
+import { buildJournalEntry, mapNote, parseWikiLink, renderNote, slugify, spliceManagedBlock } from '../src/core/index.ts';
 import type { RelayConfig } from '../src/transport/index.ts';
 import { RelayClient } from '../src/transport/index.ts';
 
@@ -44,11 +44,12 @@ export default class OtfPlugin extends Plugin {
 		this.addCommand({ id: 'pull-actors', name: 'Pull actors from Foundry', callback: () => void this.pullActors() });
 		this.addCommand({ id: 'refresh-note', name: 'Refresh this note from Foundry', callback: () => void this.refreshActive() });
 
-		// Folder right-click → Push folder to Foundry.
+		// Folder right-click → push each note, or bundle the folder into one journal.
 		this.registerEvent(
 			this.app.workspace.on('file-menu', (menu: Menu, file: TAbstractFile) => {
 				if (file instanceof TFolder) {
 					menu.addItem((item) => item.setTitle('Push folder to Foundry').setIcon('swords').onClick(() => void this.pushFolder(file)));
+					menu.addItem((item) => item.setTitle('Push folder as one Journal Entry').setIcon('book-open').onClick(() => void this.pushFolderAsJournal(file)));
 				}
 			}),
 		);
@@ -156,6 +157,39 @@ export default class OtfPlugin extends Plugin {
 			}
 		}
 		new Notice(`otf "${folder.name}": ${pushed} pushed, ${skipped} skipped, ${failed} failed.` + (failed ? ' See console for details.' : ''), 9000);
+	}
+
+	/** Bundle every note in a folder into ONE multi-page JournalEntry. */
+	async pushFolderAsJournal(folder: TFolder): Promise<void> {
+		const cfg = this.relayConfig();
+		if (!cfg) {
+			new Notice('otf: set relay URL, API key, and client ID in settings first.', 8000);
+			return;
+		}
+		const files = markdownFilesIn(folder);
+		if (!files.length) {
+			new Notice(`otf: no notes in "${folder.name}".`);
+			return;
+		}
+		const sources: JournalSource[] = [];
+		for (const file of files) sources.push({ name: file.basename, body: await this.readBody(file) });
+		const res = buildJournalEntry({ name: folder.name, vaultId: slugify(`journal/${folder.name}`), sources });
+		for (const w of res.warnings) new Notice(`⚠ ${folder.name}: ${w}`, 6000);
+		if (!res.ok || !res.doc) {
+			new Notice(`otf: "${folder.name}" not pushable:\n• ${res.errors.join('\n• ')}`, 10000);
+			return;
+		}
+		new Notice(`otf: pushing journal "${folder.name}" (${sources.length} pages)…`);
+		const r = await new RelayClient(cfg, requestUrlFetch).push(res.doc);
+		if (r.ok) new Notice(`otf: pushed journal "${folder.name}" → ${r.documentClass}.${r.foundryId}`);
+		else new Notice(`otf: push failed — ${r.error}`, 10000);
+	}
+
+	/** A note's markdown body with its frontmatter stripped. */
+	private async readBody(file: TFile): Promise<string> {
+		const content = await this.app.vault.cachedRead(file);
+		const end = this.app.metadataCache.getFileCache(file)?.frontmatterPosition?.end?.offset ?? 0;
+		return content.slice(end).replace(/^\s+/, '');
 	}
 
 	async copyActive(): Promise<void> {

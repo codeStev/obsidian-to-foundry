@@ -25,17 +25,39 @@ export function slugify(s: unknown): string {
 }
 
 /**
- * Minimal markdown -> HTML for description fields. Deliberately tiny: the
- * Obsidian plugin will reuse Obsidian's own renderer; real fidelity is a later
- * concern.
+ * Pragmatic markdown -> HTML for description and journal fields. Covers the
+ * common blocks (headings, unordered/ordered lists, paragraphs) and inline
+ * marks (bold, italic, code, links). Not a full CommonMark parser — the
+ * Obsidian plugin can swap in Obsidian's own renderer for perfect fidelity.
  */
 export function markdownToHtml(md: unknown): string {
 	const text = String(md ?? '').trim();
 	if (!text) return '';
-	return text
-		.split(/\n{2,}/)
-		.map((p) => `<p>${p.trim().replace(/\n/g, '<br>')}</p>`)
-		.join('');
+	return text.split(/\n{2,}/).map(renderBlock).join('');
+}
+
+function renderBlock(block: string): string {
+	const lines = block.split('\n');
+	const heading = /^(#{1,6})\s+(.*)$/.exec(lines[0]!);
+	if (lines.length === 1 && heading) {
+		const level = heading[1]!.length;
+		return `<h${level}>${inlineMd(heading[2]!)}</h${level}>`;
+	}
+	if (lines.every((l) => /^\s*[-*+]\s+/.test(l))) {
+		return `<ul>${lines.map((l) => `<li>${inlineMd(l.replace(/^\s*[-*+]\s+/, ''))}</li>`).join('')}</ul>`;
+	}
+	if (lines.every((l) => /^\s*\d+\.\s+/.test(l))) {
+		return `<ol>${lines.map((l) => `<li>${inlineMd(l.replace(/^\s*\d+\.\s+/, ''))}</li>`).join('')}</ol>`;
+	}
+	return `<p>${lines.map(inlineMd).join('<br>')}</p>`;
+}
+
+function inlineMd(s: string): string {
+	return s
+		.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+		.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+		.replace(/`([^`]+)`/g, '<code>$1</code>')
+		.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
 }
 
 /**

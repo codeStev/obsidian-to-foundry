@@ -31,7 +31,7 @@ export interface MapInput {
 }
 
 /** Which Foundry document collection a mapped doc belongs to. */
-export type FoundryClass = 'Actor' | 'Item';
+export type FoundryClass = 'Actor' | 'Item' | 'JournalEntry';
 
 export interface MapResult {
 	ok: boolean;
@@ -52,13 +52,25 @@ export interface FoundryItem {
 	system: Record<string, unknown>;
 }
 
+/** A JournalEntry text page (format 1 = HTML). */
+export interface FoundryJournalPage {
+	name: string;
+	type: 'text';
+	title?: { show: boolean; level: number };
+	text: { content: string; format: number };
+}
+
 export interface FoundryDocument {
 	name: string;
-	type: string;
+	/** Present for Actor/Item docs; absent for JournalEntry (which has no subtype). */
+	type?: string;
 	img?: string;
-	system: Record<string, unknown>;
+	/** Present for Actor/Item docs; absent for JournalEntry. */
+	system?: Record<string, unknown>;
 	/** Embedded documents (e.g. an NPC's attacks). */
 	items?: FoundryItem[];
+	/** JournalEntry pages. */
+	pages?: FoundryJournalPage[];
 	flags: Record<string, unknown>;
 }
 

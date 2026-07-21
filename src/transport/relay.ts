@@ -64,14 +64,21 @@ export class RelayClient {
 		this.#fetch = fetchImpl;
 	}
 
-	/** Idempotent upsert of a document (Actor or Item) keyed on its vaultId flag. */
+	/** Idempotent upsert of a document (Actor/Item/JournalEntry) keyed on vaultId. */
 	async push(doc: FoundryDocument): Promise<PushResult> {
 		const info = (doc.flags as Record<string, { vaultId?: string; documentClass?: string }> | undefined)?.[MODULE_FLAG];
 		const vaultId = info?.vaultId ?? '';
 		const entityType = info?.documentClass ?? 'Actor';
 		const foundryId = stableFoundryId(vaultId);
 
-		const url = this.#url('create');
+		// The relay's create+override APPENDS embedded documents (an actor's items,
+		// a journal's pages) rather than replacing them, so re-pushing would
+		// accumulate duplicates. When the doc carries embedded docs, delete the
+		// prior copy first (the note is the source of truth); the deterministic id
+		// keeps the uuid stable across the delete.
+		const hasEmbedded = (doc.items?.length ?? 0) > 0 || (doc.pages?.length ?? 0) > 0;
+		if (hasEmbedded) await this.#deleteIfPresent(`${entityType}.${foundryId}`);
+
 		const payload = {
 			entityType,
 			keepId: true,
@@ -80,7 +87,7 @@ export class RelayClient {
 		};
 
 		try {
-			const res = await this.#fetch(url, {
+			const res = await this.#fetch(this.#url('create'), {
 				method: 'POST',
 				headers: { 'x-api-key': this.#config.apiKey, 'Content-Type': 'application/json' },
 				body: JSON.stringify(payload),
@@ -89,6 +96,15 @@ export class RelayClient {
 			return { ok: res.ok, vaultId, foundryId, documentClass: entityType, status: res.status, body, error: res.ok ? undefined : bodyError(body, res.status) };
 		} catch (err) {
 			return { ok: false, vaultId, foundryId, documentClass: entityType, status: 0, error: err instanceof Error ? err.message : String(err) };
+		}
+	}
+
+	/** Best-effort delete (ignores "not found") so a re-push starts from a clean doc. */
+	async #deleteIfPresent(uuid: string): Promise<void> {
+		try {
+			await this.#fetch(`${this.#url('delete')}&uuid=${encodeURIComponent(uuid)}`, { method: 'DELETE', headers: { 'x-api-key': this.#config.apiKey } });
+		} catch {
+			// no prior copy, or delete unsupported — the create still runs
 		}
 	}
 

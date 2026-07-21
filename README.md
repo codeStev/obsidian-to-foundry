@@ -74,7 +74,8 @@ One mapper, three front-ends, one transport:
 | Obsidian plugin (push / copy, settings) | ✅ builds & typechecks |
 | Standalone `basic` Items (attack notes pushed on their own) | ✅ verified live |
 | Pull (Foundry → Obsidian): read-only mirror of character/party/stash/npc | ✅ verified live |
-| More Item types, D&D 5e | ⏳ next |
+| Journals — note → one-page entry, folder → multi-page entry | ✅ verified live |
+| More Item types (weapon/armor/spell/skill/…), compendium push, D&D 5e | ⏳ in progress |
 
 ## Quick start
 
@@ -157,6 +158,31 @@ embeds it. Same note, two uses: embedded via a link, or pushed directly.
 See `examples/` for a soldier (`goblin-skirmisher.md`, inline attacks), a
 custom-HP boss (`emberwyrm-boss.md`), and a link-based NPC (`goblin-raider.md`
 with `Attacks/`).
+
+## Journals
+
+A note can also become a **JournalEntry**. Add `type: journal` (the body is the
+page content — markdown is rendered to HTML):
+
+```yaml
+---
+type: journal
+name: Tavern Rumors     # falls back to the note title
+---
+The barkeep leans in close.
+
+- A **caravan** went missing on the coast road.
+```
+
+- **One note → a one-page entry:** just push it (`otf push note.md`, or the
+  plugin's *Push note to Foundry*).
+- **A folder → one multi-page entry** (a page per note): `otf push --journal
+  <dir> [--name "Entry"]`, or right-click the folder → *Push folder as one
+  Journal Entry*. Notes here don't need `type: journal`.
+
+Re-pushing is idempotent — pages are replaced, not duplicated. (Ours is a
+lightweight path; for wikilink→@UUID conversion and image upload, `md-to-journal`
+is the richer tool.)
 
 ## Getting it into Foundry
 

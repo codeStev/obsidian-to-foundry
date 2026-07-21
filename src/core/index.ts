@@ -1,9 +1,12 @@
 // Public core entry: the system registry and the top-level mapNote() dispatch.
 // Re-exports types and helpers so consumers import from one place.
+import { mapJournal } from './journal.ts';
 import { fabulaUltima } from './systems/fabula-ultima/index.ts';
 import type { Frontmatter, MapResult, NoteResolver, PullResult, SystemMapper } from './types.ts';
 
 export * from './types.ts';
+export { buildJournalEntry, mapJournal } from './journal.ts';
+export type { JournalSource } from './journal.ts';
 export {
 	htmlToMarkdown,
 	MANAGED_CLOSE,
@@ -24,6 +27,12 @@ export const systems: Record<string, SystemMapper> = {
 
 export function mapNote(args: { systemId: string; frontmatter: Frontmatter; body?: string; vaultId: string; name?: string; resolve?: NoteResolver }): MapResult {
 	const { systemId, frontmatter, body = '', vaultId, name, resolve } = args;
+	// Journals are plain Foundry documents, not system-specific — dispatch them
+	// here (via a neutral `type: journal` or the system's own type field) before
+	// handing off to a game-system mapper.
+	if (frontmatter['type'] === 'journal' || frontmatter['fu-type'] === 'journal') {
+		return mapJournal({ frontmatter, body, vaultId, name, resolve });
+	}
 	const system = systems[systemId];
 	if (!system) {
 		return { ok: false, errors: [`Unknown system "${systemId}". Known: ${Object.keys(systems).join(', ')}`], warnings: [] };

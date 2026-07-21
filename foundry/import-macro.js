@@ -38,6 +38,25 @@ for (const doc of docs) {
 			continue;
 		}
 
+		if (cls === 'JournalEntry') {
+			// Pages don't sync through a parent update(); full-replace them on re-import.
+			const existing = vaultId ? game.journal.find((j) => j.getFlag(MODULE_FLAG, 'vaultId') === vaultId) : null;
+			if (existing) {
+				const { pages, ...entryData } = doc;
+				await existing.update(entryData);
+				if (Array.isArray(pages)) {
+					const ids = existing.pages.map((p) => p.id);
+					if (ids.length) await existing.deleteEmbeddedDocuments('JournalEntryPage', ids);
+					await existing.createEmbeddedDocuments('JournalEntryPage', pages);
+				}
+				updated++;
+			} else {
+				await JournalEntry.create(doc);
+				created++;
+			}
+			continue;
+		}
+
 		const existing = vaultId ? game.actors.find((a) => a.getFlag(MODULE_FLAG, 'vaultId') === vaultId) : null;
 		if (existing) {
 			// Embedded items don't sync through a parent update(), so update the
