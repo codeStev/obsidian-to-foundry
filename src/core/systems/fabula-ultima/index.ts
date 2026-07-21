@@ -13,7 +13,12 @@ export const fabulaUltima: SystemMapper = {
 	id: SYSTEM_ID,
 
 	map(input: MapInput): MapResult {
-		const t = input.frontmatter['fu-type'] ?? input.frontmatter['type'] ?? 'npc';
+		// Require an explicit fu-type. Notes without one (attack/item notes,
+		// prose) are skipped, not errored — so folder pushes ignore them.
+		const t = input.frontmatter['fu-type'];
+		if (t == null) {
+			return { ok: false, skipped: true, errors: ['note has no "fu-type"; skipped'], warnings: [] };
+		}
 		const type = String(t);
 		const mapper = mappers[type];
 		if (!mapper) {

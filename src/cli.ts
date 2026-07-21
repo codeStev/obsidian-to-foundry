@@ -3,13 +3,16 @@
 // note's frontmatter with gray-matter and feeds it to the same mapper the
 // Obsidian plugin will use (which feeds it app.metadataCache output instead).
 //
-//   otf build <note.md ...>   map to JSON (stdout / --outdir)
-//   otf push  <note.md ...>   map and upsert into Foundry via the relay
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+//   otf build <note.md|dir ...>   map to JSON (stdout / --outdir)
+//   otf push  <note.md|dir ...>   map and upsert into Foundry via the relay
+//
+// Directories are expanded to every .md inside them. `[[wikilinks]]` (e.g. in
+// an NPC's attacks) are resolved against the vault (cwd, or --vault).
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import matter from 'gray-matter';
-import type { FoundryDocument, MapResult } from './core/index.ts';
+import type { FoundryDocument, Frontmatter, MapResult, NoteResolver, ResolvedNote } from './core/index.ts';
 import { mapNote, slugify } from './core/index.ts';
 import type { RelayConfig } from './transport/index.ts';
 import { RelayClient } from './transport/index.ts';
@@ -17,11 +20,12 @@ import { RelayClient } from './transport/index.ts';
 const USAGE = `otf — Obsidian → Foundry document builder
 
 Usage:
-  otf build <note.md> [more.md ...] [options]     map to JSON
-  otf push  <note.md> [more.md ...] [options]     map + upsert into Foundry
+  otf build <note.md|dir> [more ...] [options]     map to JSON
+  otf push  <note.md|dir> [more ...] [options]     map + upsert into Foundry
 
 Options:
   --system <id>      Foundry system id (default: projectfu, or note "system" frontmatter)
+  --vault <dir>      vault root for resolving [[links]] (default: cwd)
   --outdir <dir>     build: write <slug>.json into <dir> (default: stdout)
   --out <file>       build: write a single note's JSON to <file>
   --relay <url>      push: relay base URL      (env OTF_RELAY_URL)
@@ -32,6 +36,7 @@ Options:
 
 interface Options {
 	system?: string;
+	vault?: string;
 	outdir?: string;
 	out?: string;
 	relay?: string;
@@ -57,11 +62,12 @@ async function main(argv: string[]): Promise<number> {
 		return 1;
 	}
 
-	const files: string[] = [];
+	const inputs: string[] = [];
 	const opts: Options = {};
 	for (let i = 0; i < args.length; i++) {
 		const a = args[i];
 		if (a === '--system') opts.system = args[++i];
+		else if (a === '--vault') opts.vault = args[++i];
 		else if (a === '--outdir') opts.outdir = args[++i];
 		else if (a === '--out') opts.out = args[++i];
 		else if (a === '--relay') opts.relay = args[++i];
@@ -70,26 +76,34 @@ async function main(argv: string[]): Promise<number> {
 		else if (a.startsWith('-')) {
 			process.stderr.write(`Unknown option "${a}".\n`);
 			return 1;
-		} else files.push(a);
+		} else inputs.push(a);
 	}
-	if (!files.length) {
+	if (!inputs.length) {
 		process.stderr.write(`No input files.\n\n${USAGE}`);
 		return 1;
 	}
 
-	return cmd === 'build' ? runBuild(files, opts) : runPush(files, opts);
+	const files = expandInputs(inputs);
+	if (!files.length) {
+		process.stderr.write('No .md files found in the given inputs.\n');
+		return 1;
+	}
+	const vaultRoot = resolve(opts.vault ?? process.cwd());
+	const resolver = buildResolver(vaultRoot);
+
+	return cmd === 'build' ? runBuild(files, opts, resolver) : runPush(files, opts, resolver);
 }
 
-function runBuild(files: string[], opts: Options): number {
+function runBuild(files: string[], opts: Options, resolver: NoteResolver): number {
 	let failed = 0;
 	for (const file of files) {
-		const m = mapFile(file, opts);
+		const m = mapFile(file, opts, resolver);
 		if (!m || !emit(m, opts, files.length > 1)) failed++;
 	}
 	return failed ? 1 : 0;
 }
 
-async function runPush(files: string[], opts: Options): Promise<number> {
+async function runPush(files: string[], opts: Options, resolver: NoteResolver): Promise<number> {
 	const config = resolveRelayConfig(opts);
 	if ('error' in config) {
 		process.stderr.write(`${config.error}\n`);
@@ -98,9 +112,13 @@ async function runPush(files: string[], opts: Options): Promise<number> {
 	const client = new RelayClient(config);
 	let failed = 0;
 	for (const file of files) {
-		const m = mapFile(file, opts);
+		const m = mapFile(file, opts, resolver);
 		if (!m) {
 			failed++;
+			continue;
+		}
+		if (m.result.skipped) {
+			process.stderr.write(`  – skipped ${m.stem} (no fu-type)\n`);
 			continue;
 		}
 		for (const w of m.result.warnings) process.stderr.write(`  ⚠ ${m.stem}: ${w}\n`);
@@ -119,7 +137,7 @@ async function runPush(files: string[], opts: Options): Promise<number> {
 	return failed ? 1 : 0;
 }
 
-function mapFile(file: string, opts: Options): Mapped | null {
+function mapFile(file: string, opts: Options, resolver: NoteResolver): Mapped | null {
 	const path = resolve(file);
 	if (!existsSync(path)) {
 		logErr(file, ['file not found']);
@@ -129,13 +147,18 @@ function mapFile(file: string, opts: Options): Mapped | null {
 	const systemId = opts.system ?? (frontmatter['system'] as string) ?? (frontmatter['fu-system'] as string) ?? 'projectfu';
 	const stem = basename(file, extname(file));
 	// Stable id for idempotent create-or-update: explicit frontmatter `id`, else
-	// the note's path relative to cwd (a stand-in for the vault-relative path the
-	// plugin will use).
-	const vaultId = (frontmatter['id'] as string) ?? slugify(relative(process.cwd(), path).replace(/\.[^.]+$/, ''));
-	return { stem, vaultId, result: mapNote({ systemId, frontmatter, body, vaultId }) };
+	// the note's path relative to the vault.
+	const vaultRoot = resolve(opts.vault ?? process.cwd());
+	const rel = relative(vaultRoot, path).replace(/\.[^.]+$/, '');
+	const vaultId = (frontmatter['id'] as string) ?? slugify(rel.startsWith('..') ? stem : rel);
+	return { stem, vaultId, result: mapNote({ systemId, frontmatter, body, vaultId, resolve: resolver }) };
 }
 
 function emit(m: Mapped, opts: Options, many: boolean): boolean {
+	if (m.result.skipped) {
+		process.stderr.write(`  – skipped ${m.stem} (no fu-type)\n`);
+		return true;
+	}
 	for (const w of m.result.warnings) process.stderr.write(`  ⚠ ${m.stem}: ${w}\n`);
 	if (!m.result.ok || !m.result.doc) {
 		logErr(m.stem, m.result.errors);
@@ -154,6 +177,52 @@ function emit(m: Mapped, opts: Options, many: boolean): boolean {
 	}
 	return true;
 }
+
+// --- inputs & link resolution ---------------------------------------------
+
+function expandInputs(inputs: string[]): string[] {
+	const out: string[] = [];
+	for (const p of inputs) {
+		const abs = resolve(p);
+		if (existsSync(abs) && statSync(abs).isDirectory()) out.push(...walkMd(abs));
+		else out.push(abs);
+	}
+	return [...new Set(out)];
+}
+
+function walkMd(dir: string): string[] {
+	const out: string[] = [];
+	for (const e of readdirSync(dir, { withFileTypes: true })) {
+		if (e.name.startsWith('.')) continue;
+		const full = join(dir, e.name);
+		if (e.isDirectory()) out.push(...walkMd(full));
+		else if (e.isFile() && extname(e.name) === '.md') out.push(full);
+	}
+	return out.sort();
+}
+
+/** Resolve `[[Note]]` / `[[folder/Note]]` against the vault (basename or path). */
+function buildResolver(vaultRoot: string): NoteResolver {
+	const byPath = new Map<string, string>();
+	const byBase = new Map<string, string>();
+	if (existsSync(vaultRoot) && statSync(vaultRoot).isDirectory()) {
+		for (const file of walkMd(vaultRoot)) {
+			const rel = relative(vaultRoot, file).replace(/\.md$/i, '').split(sep).join('/');
+			byPath.set(rel, file);
+			const base = basename(file, '.md');
+			if (!byBase.has(base)) byBase.set(base, file);
+		}
+	}
+	return (target: string): ResolvedNote | null => {
+		const norm = target.replace(/\.md$/i, '').replace(/\\/g, '/').replace(/^\.?\//, '');
+		const file = byPath.get(norm) ?? byBase.get(norm.split('/').pop() ?? norm);
+		if (!file || !existsSync(file)) return null;
+		const { data, content } = matter(readFileSync(file, 'utf8'));
+		return { name: basename(file, '.md'), frontmatter: data as Frontmatter, body: content };
+	};
+}
+
+// --- misc ------------------------------------------------------------------
 
 function resolveRelayConfig(opts: Options): RelayConfig | { error: string } {
 	const baseUrl = opts.relay ?? process.env['OTF_RELAY_URL'];

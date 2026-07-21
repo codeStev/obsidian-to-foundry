@@ -7,7 +7,7 @@ import { includes, markdownToHtml, withVaultFlag } from '../../util.ts';
 import { buildAttacks } from './attacks.ts';
 import { AFFINITY, ATTR_MAX, ATTR_MIN, ATTRIBUTES, ELEMENTS, LEVEL_MAX, LEVEL_MIN, RANKS, SPECIES } from './config.ts';
 
-export function mapNpc({ frontmatter: fm, body, vaultId }: MapInput): MapResult {
+export function mapNpc({ frontmatter: fm, body, vaultId, resolve }: MapInput): MapResult {
 	const errors: string[] = [];
 	const warnings: string[] = [];
 	const system: Record<string, unknown> = {};
@@ -95,7 +95,7 @@ export function mapNpc({ frontmatter: fm, body, vaultId }: MapInput): MapResult 
 	if (html) system['description'] = html;
 
 	// --- embedded attacks (Basic Attack items) ---
-	const attacks = buildAttacks(fm);
+	const attacks = buildAttacks(fm, resolve);
 	errors.push(...attacks.errors);
 	warnings.push(...attacks.warnings);
 

@@ -89,8 +89,12 @@ interface SystemMapper {
 - **Milestone met**: markdown NPC → valid `projectfu` actor JSON.
 
   Embedded NPC attacks now supported: an `attacks:` list maps to `basic`
-  ("Basic Attack") items on the actor. The import macro full-replaces
-  embedded items on re-push (parent update() can't sync them).
+  ("Basic Attack") items on the actor. Entries may be inline objects or
+  `[[wikilinks]]` to reusable attack notes, resolved via an injected
+  `NoteResolver` (plugin: metadataCache; CLI: vault scan) so core stays pure.
+  Notes without `fu-type` are skipped (so folder pushes ignore attack/prose
+  notes). The import macro full-replaces embedded items on re-push (parent
+  update() can't sync them).
 
 ### Phase 2 — Live push transport ✅ DONE
 - `src/transport/`: `RelayClient` targets the ThreeHats relay's entity API.
@@ -112,9 +116,11 @@ interface SystemMapper {
   client id, system) with a "Test relay" button that lists connected worlds.
   Transport wraps Obsidian `requestUrl` (CORS-safe). Builds via esbuild;
   typecheck clean; bundle load-tested.
+- Folder pushes: "Push all notes in current folder", folder right-click →
+  "Push folder to Foundry" (skips non-`fu-type` notes, summary Notice).
 - **Milestone (first slice) met:** builds to a loadable plugin exposing the
-  push workflow. Remaining: verify in a live vault; folder "push all", status
-  bar, inline (non-Notice) validation.
+  push workflow. Remaining: verify in a live vault; status bar, inline
+  (non-Notice) validation.
 
 ### Phase 4 — Items & embedded documents
 - Item mapper; items embedded on actors (weapons, spells, skills); standalone

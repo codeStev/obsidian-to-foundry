@@ -111,24 +111,44 @@ traits: Cowardly, pack tactics
 defenses: { def: 1, mdef: 0, init: 2 }   # added as derived bonuses
 hp: 320                      # optional: pins exact HP/MP (forces rank "custom")
 mp: 80                       # omit to let Foundry derive from attributes/level/rank
-attacks:                     # embedded "Basic Attack" items
-  - name: Rusty Dagger
-    attributes: [dex, dex]   # [primary, secondary] accuracy attributes
-    accuracy: 7              # accuracy bonus
-    damage: 8                # damage bonus
-    type: melee              # melee|ranged
-    damageType: physical     # elements + untyped
-    defense: def             # targeted defense (def|mdef|...); default def
-    quality: "..."           # optional; description also supported
+attacks: ["[[Rusty Dagger]]", "[[Thrown Rock]]"]   # links to attack notes (below)
 id: my-stable-id             # optional: pins the idempotency key (else the note path)
 img: icons/creatures/....webp
 ---
 The markdown body becomes the actor's description.
 ```
 
-See `examples/` for a soldier (`goblin-skirmisher.md`) and a custom-HP boss
-(`emberwyrm-boss.md`). Invalid input is rejected with a precise message
+Every note that should become a document **must declare `fu-type`**. Notes
+without it (attack notes, prose) are skipped — which is what makes folder
+pushes safe. Invalid input is rejected precisely
 (e.g. `attributes.dex = 7 must be an even number in 6-12`).
+
+### Attacks as reusable notes
+
+Instead of writing verbose inline attack objects, point `attacks` at their own
+notes and reuse them across NPCs:
+
+```yaml
+# Attacks/Rusty Dagger.md
+attributes: [dex, dex]   # [primary, secondary] accuracy attributes
+accuracy: 7              # accuracy bonus
+damage: 8                # damage bonus
+type: melee              # melee|ranged
+damageType: physical     # elements + untyped
+defense: def             # targeted defense (def|mdef|...); default def
+quality: "..."           # optional
+---
+The body becomes the attack's description.
+```
+
+Then `attacks: ["[[Rusty Dagger]]", "[[Thrown Rock|Hurled Stone]]"]` (alias
+overrides the name). Inline objects still work for one-offs. The plugin
+resolves links via Obsidian's link graph; the CLI resolves them against the
+vault (`--vault`, default cwd).
+
+See `examples/` for a soldier (`goblin-skirmisher.md`, inline attacks), a
+custom-HP boss (`emberwyrm-boss.md`), and a link-based NPC (`goblin-raider.md`
+with `Attacks/`).
 
 ## Getting it into Foundry
 
@@ -143,7 +163,8 @@ The intended workflow — push the note you're editing.
 4. In its settings, fill **Relay URL**, **API key**, **System**, and click
    **Test relay** to list connected worlds and copy your **Client ID**.
 5. Open a note and run **Push note to Foundry** (ribbon ⚔ or command palette).
-   Also: **Copy Foundry JSON to clipboard** for the macro path.
+   Also: **Push all notes in current folder**, right-click a folder →
+   **Push folder to Foundry**, and **Copy Foundry JSON to clipboard**.
 
 ### B. CLI push
 
@@ -151,8 +172,11 @@ The intended workflow — push the note you're editing.
 export OTF_RELAY_URL=http://your-relay-host:3010
 export OTF_API_KEY=...          # relay dashboard
 export OTF_CLIENT_ID=...        # a connected world; GET /clients lists them
-node src/cli.ts push examples/*.md
+node src/cli.ts push examples --vault examples   # a whole folder; links resolved
 ```
+
+Directories are expanded to every `.md` inside; notes without `fu-type` (attack
+notes, prose) are skipped.
 
 ### C. Paste-once macro (no relay)
 

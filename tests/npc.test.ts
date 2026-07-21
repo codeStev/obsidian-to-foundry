@@ -99,6 +99,52 @@ test('maps attacks to embedded basic items', () => {
 	assert.equal((items[1].system as any).quality.value, 'Opportunistic');
 });
 
+test('resolves attack wikilinks via a NoteResolver', () => {
+	const notes: Record<string, { name: string; frontmatter: Record<string, unknown>; body?: string }> = {
+		'Rusty Dagger': { name: 'Rusty Dagger', frontmatter: { attributes: ['dex', 'dex'], accuracy: 7, damage: 8, type: 'melee' }, body: 'A notched blade.' },
+		'Fire Breath': { name: 'Fire Breath', frontmatter: { attributes: ['wlp', 'wlp'], accuracy: 9, damage: 20, type: 'ranged', damageType: 'fire' } },
+	};
+	const r = mapNote({
+		systemId: 'projectfu',
+		frontmatter: { 'fu-type': 'npc', name: 'Dragon', attacks: ['[[Rusty Dagger]]', '[[Fire Breath|Searing Breath]]'] },
+		body: '',
+		vaultId: 'npc/dragon',
+		resolve: (t) => notes[t] ?? null,
+	});
+	assert.ok(r.ok, r.errors.join('; '));
+	const items = r.doc!.items!;
+	assert.equal(items.length, 2);
+	assert.equal(items[0].name, 'Rusty Dagger');
+	assert.equal((items[0].system as any).accuracy.value, 7);
+	assert.match((items[0].system as any).description, /notched blade/); // body → description
+	assert.equal(items[1].name, 'Searing Breath'); // alias wins
+	assert.equal((items[1].system as any).damageType.value, 'fire');
+});
+
+test('unresolved / resolver-less links error clearly', () => {
+	// no resolver at all
+	assert.equal(npc({ name: 'X', attacks: ['[[Whatever]]'] }).ok, false);
+	// resolver returns null
+	const r = mapNote({ systemId: 'projectfu', frontmatter: { 'fu-type': 'npc', name: 'X', attacks: ['[[Ghost]]'] }, body: '', vaultId: 'x', resolve: () => null });
+	assert.equal(r.ok, false);
+	assert.match(r.errors.join(' '), /could not resolve "\[\[Ghost\]\]"/);
+});
+
+test('inline attack objects still work alongside links', () => {
+	const r = mapNote({
+		systemId: 'projectfu',
+		frontmatter: { 'fu-type': 'npc', name: 'Mixed', attacks: ['[[Claw]]', { name: 'Bite', accuracy: 5, damage: 10 }] },
+		body: '',
+		vaultId: 'npc/mixed',
+		resolve: (t) => (t === 'Claw' ? { name: 'Claw', frontmatter: { accuracy: 6, damage: 6 } } : null),
+	});
+	assert.ok(r.ok, r.errors.join('; '));
+	assert.deepEqual(
+		r.doc!.items!.map((i) => i.name),
+		['Claw', 'Bite'],
+	);
+});
+
 test('no items key when there are no attacks', () => {
 	const r = npc({ name: 'Unarmed' });
 	assert.ok(r.ok);

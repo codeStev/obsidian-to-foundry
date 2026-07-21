@@ -4,6 +4,13 @@ import type { FoundryDocument } from './types.ts';
 
 export const MODULE_FLAG = 'obsidianToFoundry';
 
+/** Parse a wikilink into its target and optional alias. Bare text → target. */
+export function parseWikiLink(s: string): { target: string; alias?: string } {
+	const m = /^\s*\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]\s*$/.exec(s);
+	if (m) return { target: m[1]!.trim(), alias: m[2]?.trim() };
+	return { target: s.trim() };
+}
+
 /** Type-guarding membership test against a readonly const array. */
 export function includes<T extends string>(arr: readonly T[], v: unknown): v is T {
 	return typeof v === 'string' && (arr as readonly string[]).includes(v);
