@@ -11,11 +11,11 @@ export const systems: Record<string, SystemMapper> = {
 	[fabulaUltima.id]: fabulaUltima,
 };
 
-export function mapNote(args: { systemId: string; frontmatter: Frontmatter; body?: string; vaultId: string; resolve?: NoteResolver }): MapResult {
-	const { systemId, frontmatter, body = '', vaultId, resolve } = args;
+export function mapNote(args: { systemId: string; frontmatter: Frontmatter; body?: string; vaultId: string; name?: string; resolve?: NoteResolver }): MapResult {
+	const { systemId, frontmatter, body = '', vaultId, name, resolve } = args;
 	const system = systems[systemId];
 	if (!system) {
 		return { ok: false, errors: [`Unknown system "${systemId}". Known: ${Object.keys(systems).join(', ')}`], warnings: [] };
 	}
-	return system.map({ frontmatter, body, vaultId, resolve });
+	return system.map({ frontmatter, body, vaultId, name, resolve });
 }

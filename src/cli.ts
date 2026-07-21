@@ -127,8 +127,8 @@ async function runPush(files: string[], opts: Options, resolver: NoteResolver): 
 			failed++;
 			continue;
 		}
-		const r = await client.pushActor(m.result.doc);
-		if (r.ok) process.stderr.write(`  ✓ pushed ${m.stem} → Actor.${r.foundryId} (vaultId: ${r.vaultId})\n`);
+		const r = await client.push(m.result.doc);
+		if (r.ok) process.stderr.write(`  ✓ pushed ${m.stem} → ${r.documentClass}.${r.foundryId} (vaultId: ${r.vaultId})\n`);
 		else {
 			process.stderr.write(`  ✗ push failed ${m.stem}: ${r.error}\n`);
 			failed++;
@@ -151,7 +151,7 @@ function mapFile(file: string, opts: Options, resolver: NoteResolver): Mapped | 
 	const vaultRoot = resolve(opts.vault ?? process.cwd());
 	const rel = relative(vaultRoot, path).replace(/\.[^.]+$/, '');
 	const vaultId = (frontmatter['id'] as string) ?? slugify(rel.startsWith('..') ? stem : rel);
-	return { stem, vaultId, result: mapNote({ systemId, frontmatter, body, vaultId, resolve: resolver }) };
+	return { stem, vaultId, result: mapNote({ systemId, frontmatter, body, vaultId, name: stem, resolve: resolver }) };
 }
 
 function emit(m: Mapped, opts: Options, many: boolean): boolean {

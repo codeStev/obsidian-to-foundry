@@ -58,7 +58,7 @@ export function buildAttacks(fm: Frontmatter, resolve?: NoteResolver): AttackRes
 }
 
 /** Build one `basic` item from a field source (inline object or resolved note). */
-function buildBasicItem(name: string, src: Frontmatter, body: string | undefined, where: string, errors: string[], warnings: string[]): FoundryItem | null {
+export function buildBasicItem(name: string, src: Frontmatter, body: string | undefined, where: string, errors: string[], warnings: string[]): FoundryItem | null {
 	const system: Record<string, unknown> = {};
 
 	if (src['attributes'] != null) {

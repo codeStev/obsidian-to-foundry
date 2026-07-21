@@ -1,6 +1,6 @@
 // Pure, dependency-free helpers. Kept separate from index.ts so system mappers
 // can import them without a circular dependency through the registry.
-import type { FoundryDocument } from './types.ts';
+import type { FoundryClass, FoundryDocument } from './types.ts';
 
 export const MODULE_FLAG = 'obsidianToFoundry';
 
@@ -38,9 +38,15 @@ export function markdownToHtml(md: unknown): string {
 		.join('');
 }
 
-/** Stamp the idempotency flag every document carries. */
-export function withVaultFlag(doc: Omit<FoundryDocument, 'flags'> & { flags?: Record<string, unknown> }, vaultId: string): FoundryDocument {
+/**
+ * Stamp the idempotency flag every document carries. `documentClass` records
+ * whether this is an Actor or Item so the transport/macro target the right
+ * collection; it's omitted for Actors to keep their output unchanged.
+ */
+export function withVaultFlag(doc: Omit<FoundryDocument, 'flags'> & { flags?: Record<string, unknown> }, vaultId: string, documentClass: FoundryClass = 'Actor'): FoundryDocument {
 	const flags = { ...(doc.flags ?? {}) };
-	flags[MODULE_FLAG] = { vaultId };
+	const info: Record<string, unknown> = { vaultId };
+	if (documentClass !== 'Actor') info['documentClass'] = documentClass;
+	flags[MODULE_FLAG] = info;
 	return { ...doc, flags };
 }

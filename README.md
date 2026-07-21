@@ -72,13 +72,14 @@ One mapper, three front-ends, one transport:
 | `otf build` / `otf push` CLI | ✅ |
 | Relay transport — idempotent upsert | ✅ verified live |
 | Obsidian plugin (push / copy, settings) | ✅ builds & typechecks |
-| `character` actor, standalone Items, D&D 5e | ⏳ next |
+| Standalone `basic` Items (attack notes pushed on their own) | ✅ verified live |
+| `character` actor, more Item types, D&D 5e | ⏳ next |
 
 ## Quick start
 
 ```sh
 npm install
-node --test                                   # 14 mapper + transport tests
+node --test                                   # mapper + transport tests
 node src/cli.ts build examples/goblin-skirmisher.md   # markdown → Foundry JSON
 ```
 
@@ -130,6 +131,7 @@ notes and reuse them across NPCs:
 
 ```yaml
 # Attacks/Rusty Dagger.md
+fu-type: basic           # makes the note pushable on its own too (see below)
 attributes: [dex, dex]   # [primary, secondary] accuracy attributes
 accuracy: 7              # accuracy bonus
 damage: 8                # damage bonus
@@ -145,6 +147,11 @@ Then `attacks: ["[[Rusty Dagger]]", "[[Thrown Rock|Hurled Stone]]"]` (alias
 overrides the name). Inline objects still work for one-offs. The plugin
 resolves links via Obsidian's link graph; the CLI resolves them against the
 vault (`--vault`, default cwd).
+
+An attack note carries `fu-type: basic`, so the same note is **also pushable on
+its own** — pushing it (or a folder of them) creates a standalone `basic`
+Foundry **Item** (a shared compendium of attacks), independent of any NPC that
+embeds it. Same note, two uses: embedded via a link, or pushed directly.
 
 See `examples/` for a soldier (`goblin-skirmisher.md`, inline attacks), a
 custom-HP boss (`emberwyrm-boss.md`), and a link-based NPC (`goblin-raider.md`

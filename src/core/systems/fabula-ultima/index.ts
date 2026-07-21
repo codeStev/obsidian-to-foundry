@@ -3,10 +3,12 @@
 // follow (see ROADMAP.md).
 import type { MapInput, MapResult, SystemMapper } from '../../types.ts';
 import { SYSTEM_ID } from './config.ts';
+import { mapBasicItem } from './item.ts';
 import { mapNpc } from './npc.ts';
 
 const mappers: Record<string, (input: MapInput) => MapResult> = {
 	npc: mapNpc,
+	basic: mapBasicItem,
 };
 
 export const fabulaUltima: SystemMapper = {

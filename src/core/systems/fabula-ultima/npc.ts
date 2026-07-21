@@ -7,12 +7,12 @@ import { includes, markdownToHtml, withVaultFlag } from '../../util.ts';
 import { buildAttacks } from './attacks.ts';
 import { AFFINITY, ATTR_MAX, ATTR_MIN, ATTRIBUTES, ELEMENTS, LEVEL_MAX, LEVEL_MIN, RANKS, SPECIES } from './config.ts';
 
-export function mapNpc({ frontmatter: fm, body, vaultId, resolve }: MapInput): MapResult {
+export function mapNpc({ frontmatter: fm, body, vaultId, name: noteName, resolve }: MapInput): MapResult {
 	const errors: string[] = [];
 	const warnings: string[] = [];
 	const system: Record<string, unknown> = {};
 
-	const nameRaw = fm['name'] ?? fm['title'];
+	const nameRaw = fm['name'] ?? fm['title'] ?? noteName;
 	const name = nameRaw != null ? String(nameRaw) : '';
 	if (!name) errors.push('Missing "name" (and no title to fall back on).');
 

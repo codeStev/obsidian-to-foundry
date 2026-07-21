@@ -20,6 +20,8 @@ export interface PushResult {
 	ok: boolean;
 	vaultId: string;
 	foundryId: string;
+	/** The Foundry collection targeted ("Actor" | "Item"). */
+	documentClass: string;
 	status: number;
 	body?: unknown;
 	error?: string;
@@ -36,16 +38,17 @@ export class RelayClient {
 		this.#fetch = fetchImpl;
 	}
 
-	/** Idempotent upsert of an actor keyed on its vaultId flag. */
-	async pushActor(doc: FoundryDocument): Promise<PushResult> {
-		const flags = doc.flags as Record<string, { vaultId?: string }> | undefined;
-		const vaultId = flags?.[MODULE_FLAG]?.vaultId ?? '';
+	/** Idempotent upsert of a document (Actor or Item) keyed on its vaultId flag. */
+	async push(doc: FoundryDocument): Promise<PushResult> {
+		const info = (doc.flags as Record<string, { vaultId?: string; documentClass?: string }> | undefined)?.[MODULE_FLAG];
+		const vaultId = info?.vaultId ?? '';
+		const entityType = info?.documentClass ?? 'Actor';
 		const foundryId = stableFoundryId(vaultId);
 
 		const base = this.#config.baseUrl.replace(/\/+$/, '');
 		const url = `${base}/create?clientId=${encodeURIComponent(this.#config.clientId)}`;
 		const payload = {
-			entityType: 'Actor',
+			entityType,
 			keepId: true,
 			override: true,
 			data: { ...doc, _id: foundryId },
@@ -58,9 +61,9 @@ export class RelayClient {
 				body: JSON.stringify(payload),
 			});
 			const body = await res.json().catch(() => undefined);
-			return { ok: res.ok, vaultId, foundryId, status: res.status, body, error: res.ok ? undefined : bodyError(body, res.status) };
+			return { ok: res.ok, vaultId, foundryId, documentClass: entityType, status: res.status, body, error: res.ok ? undefined : bodyError(body, res.status) };
 		} catch (err) {
-			return { ok: false, vaultId, foundryId, status: 0, error: err instanceof Error ? err.message : String(err) };
+			return { ok: false, vaultId, foundryId, documentClass: entityType, status: 0, error: err instanceof Error ? err.message : String(err) };
 		}
 	}
 }

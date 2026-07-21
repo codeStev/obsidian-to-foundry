@@ -24,9 +24,14 @@ export interface MapInput {
 	body: string;
 	/** Stable id for idempotent create-or-update. */
 	vaultId: string;
+	/** The note's display name (basename) — a fallback document name. */
+	name?: string;
 	/** Resolves `[[links]]` referenced by the note (e.g. attacks). Optional. */
 	resolve?: NoteResolver;
 }
+
+/** Which Foundry document collection a mapped doc belongs to. */
+export type FoundryClass = 'Actor' | 'Item';
 
 export interface MapResult {
 	ok: boolean;

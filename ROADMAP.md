@@ -122,9 +122,15 @@ interface SystemMapper {
   push workflow. Remaining: verify in a live vault; status bar, inline
   (non-Notice) validation.
 
-### Phase 4 — Items & embedded documents
-- Item mapper; items embedded on actors (weapons, spells, skills); standalone
-  items.
+### Phase 4 — Items & embedded documents (standalone `basic` done)
+- ✅ Standalone `basic` Items: an attack note (`fu-type: basic`) is now pushable
+  on its own, not just embedded on an NPC. The mapper reuses the same
+  `buildBasicItem` builder as embedded attacks and wraps it in a top-level Item
+  document. The doc's `flags.obsidianToFoundry.documentClass = "Item"` routes
+  the relay to the entity's `Item` collection (default `Actor`) and the import
+  macro to `game.items` / `Item.create`. Verified live (GET-by-uuid).
+- Remaining: more Item types (weapons with all fields, spells, skills,
+  consumables); richer embedding on actors.
 
 ### Phase 5 — Second system (D&D 5e)
 - Add a 5e mapper. Deeper/nested schema validates that `SystemMapper`

@@ -158,6 +158,24 @@ test('rejects invalid attack enums', () => {
 	assert.equal(npc({ name: 'X', attacks: [{ accuracy: 5 }] }).ok, false); // missing name
 });
 
+test('maps a standalone basic item (fu-type: basic → Item)', () => {
+	const r = mapNote({
+		systemId: 'projectfu',
+		frontmatter: { 'fu-type': 'basic', attributes: ['dex', 'mig'], accuracy: 8, damage: 12, type: 'melee', damageType: 'fire' },
+		body: 'A blazing sword.',
+		vaultId: 'items/flame-sword',
+		name: 'Flame Sword',
+	});
+	assert.ok(r.ok, r.errors.join('; '));
+	assert.equal(r.doc!.type, 'basic');
+	assert.equal(r.doc!.name, 'Flame Sword'); // from the note name (no frontmatter name)
+	const sys = r.doc!.system as any;
+	assert.equal(sys.accuracy.value, 8);
+	assert.equal(sys.damageType.value, 'fire');
+	assert.match(sys.description, /blazing sword/);
+	assert.equal((r.doc!.flags as any).obsidianToFoundry.documentClass, 'Item');
+});
+
 test('omits defaulted fields (DataModel fills them)', () => {
 	const r = npc({ name: 'Minimal' });
 	assert.ok(r.ok);

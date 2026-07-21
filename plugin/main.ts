@@ -69,7 +69,7 @@ export default class OtfPlugin extends Plugin {
 		const systemId = (frontmatter['system'] as string) ?? this.settings.system;
 		const vaultId = (frontmatter['id'] as string) ?? file.path.replace(/\.md$/, '');
 		const resolve = await this.buildResolver(file, frontmatter);
-		return mapNote({ systemId, frontmatter, body, vaultId, resolve });
+		return mapNote({ systemId, frontmatter, body, vaultId, name: file.basename, resolve });
 	}
 
 	/** Pre-read the notes an actor's `attacks` link to, into a sync resolver. */
@@ -110,8 +110,8 @@ export default class OtfPlugin extends Plugin {
 			return;
 		}
 		new Notice(`otf: pushing "${res.doc.name}"…`);
-		const r = await new RelayClient(cfg, requestUrlFetch).pushActor(res.doc);
-		if (r.ok) new Notice(`otf: pushed "${res.doc.name}" → Actor.${r.foundryId}`);
+		const r = await new RelayClient(cfg, requestUrlFetch).push(res.doc);
+		if (r.ok) new Notice(`otf: pushed "${res.doc.name}" → ${r.documentClass}.${r.foundryId}`);
 		else new Notice(`otf: push failed — ${r.error}`, 10000);
 	}
 
@@ -142,7 +142,7 @@ export default class OtfPlugin extends Plugin {
 				console.warn('otf: cannot map', file.path, res.errors);
 				continue;
 			}
-			const r = await client.pushActor(res.doc);
+			const r = await client.push(res.doc);
 			if (r.ok) pushed++;
 			else {
 				failed++;

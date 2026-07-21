@@ -22,7 +22,22 @@ const failures = [];
 
 for (const doc of docs) {
 	try {
-		const vaultId = doc?.flags?.[MODULE_FLAG]?.vaultId;
+		const info = doc?.flags?.[MODULE_FLAG] ?? {};
+		const vaultId = info.vaultId;
+		const cls = info.documentClass ?? 'Actor';
+
+		if (cls === 'Item') {
+			const existing = vaultId ? game.items.find((i) => i.getFlag(MODULE_FLAG, 'vaultId') === vaultId) : null;
+			if (existing) {
+				await existing.update(doc);
+				updated++;
+			} else {
+				await Item.create(doc);
+				created++;
+			}
+			continue;
+		}
+
 		const existing = vaultId ? game.actors.find((a) => a.getFlag(MODULE_FLAG, 'vaultId') === vaultId) : null;
 		if (existing) {
 			// Embedded items don't sync through a parent update(), so update the

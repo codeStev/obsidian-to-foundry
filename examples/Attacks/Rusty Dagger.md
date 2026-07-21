@@ -1,4 +1,5 @@
 ---
+fu-type: basic
 attributes: [dex, dex]
 accuracy: 7
 damage: 8

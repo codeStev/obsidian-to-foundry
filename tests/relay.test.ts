@@ -15,7 +15,7 @@ test('stableFoundryId is deterministic and a valid 16-char Foundry id', () => {
 	assert.match(a, /^[A-Za-z0-9]{16}$/);
 });
 
-test('pushActor posts an idempotent upsert to /create', async () => {
+test('push posts an idempotent upsert to /create', async () => {
 	let captured: { url: string; init: RequestInit } | undefined;
 	const fakeFetch = async (url: string, init?: RequestInit) => {
 		captured = { url, init: init! };
@@ -23,7 +23,7 @@ test('pushActor posts an idempotent upsert to /create', async () => {
 	};
 	const client = new RelayClient({ baseUrl: 'http://host:3011/', apiKey: 'KEY', clientId: 'world-1' }, fakeFetch);
 
-	const r = await client.pushActor(doc());
+	const r = await client.push(doc());
 	assert.ok(r.ok);
 	assert.equal(r.vaultId, 'npc/goblin');
 	assert.equal(r.foundryId, stableFoundryId('npc/goblin'));
@@ -40,23 +40,36 @@ test('pushActor posts an idempotent upsert to /create', async () => {
 	assert.equal(payload.data._id, stableFoundryId('npc/goblin')); // deterministic upsert key
 	assert.equal(payload.data.name, 'Goblin');
 	assert.equal(payload.data.type, 'npc');
+	assert.equal(payload.entityType, 'Actor');
 });
 
-test('pushActor reports relay errors without throwing', async () => {
+test('push sends entityType Item for item documents', async () => {
+	let payload: any;
+	const fakeFetch = async (_url: string, init?: RequestInit) => {
+		payload = JSON.parse(String(init!.body));
+		return new Response('{}', { status: 200 });
+	};
+	const item = mapNote({ systemId: 'projectfu', frontmatter: { 'fu-type': 'basic', name: 'Rusty Dagger', accuracy: 7 } as Frontmatter, body: '', vaultId: 'items/rusty-dagger' }).doc!;
+	await new RelayClient({ baseUrl: 'http://h:3011', apiKey: 'K', clientId: 'w' }, fakeFetch).push(item);
+	assert.equal(payload.entityType, 'Item');
+	assert.equal(payload.data.type, 'basic');
+});
+
+test('push reports relay errors without throwing', async () => {
 	const fakeFetch = async () => new Response(JSON.stringify({ error: 'no world connected' }), { status: 400 });
 	const client = new RelayClient({ baseUrl: 'http://host:3011', apiKey: 'K', clientId: 'w' }, fakeFetch);
-	const r = await client.pushActor(doc());
+	const r = await client.push(doc());
 	assert.equal(r.ok, false);
 	assert.equal(r.status, 400);
 	assert.match(r.error!, /no world connected/);
 });
 
-test('pushActor reports network failure', async () => {
+test('push reports network failure', async () => {
 	const fakeFetch = async () => {
 		throw new Error('ECONNREFUSED');
 	};
 	const client = new RelayClient({ baseUrl: 'http://host:3011', apiKey: 'K', clientId: 'w' }, fakeFetch);
-	const r = await client.pushActor(doc());
+	const r = await client.push(doc());
 	assert.equal(r.ok, false);
 	assert.match(r.error!, /ECONNREFUSED/);
 });
