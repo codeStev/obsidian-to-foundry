@@ -3,6 +3,7 @@
 // follow (see ROADMAP.md).
 import type { MapInput, MapResult, PullInput, PullResult, SystemMapper } from '../../types.ts';
 import { SYSTEM_ID } from './config.ts';
+import { mapAccessory, mapArmor, mapCustomWeapon, mapShield, mapWeapon } from './equipment.ts';
 import { mapBasicItem } from './item.ts';
 import { mapNpc } from './npc.ts';
 import { renderActor } from './reverse.ts';
@@ -10,6 +11,11 @@ import { renderActor } from './reverse.ts';
 const mappers: Record<string, (input: MapInput) => MapResult> = {
 	npc: mapNpc,
 	basic: mapBasicItem,
+	weapon: mapWeapon,
+	customWeapon: mapCustomWeapon,
+	armor: mapArmor,
+	shield: mapShield,
+	accessory: mapAccessory,
 };
 
 export const fabulaUltima: SystemMapper = {

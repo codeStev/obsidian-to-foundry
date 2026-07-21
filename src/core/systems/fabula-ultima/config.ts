@@ -34,9 +34,15 @@ export const AFFINITY = {
 export const LEVEL_MIN = 5;
 export const LEVEL_MAX = 60;
 
-// --- Basic Attack ("basic" item) enums ---
+// --- Weapon / equipment enums ---
 export const WEAPON_TYPES = ['melee', 'ranged'] as const;
 export type WeaponType = (typeof WEAPON_TYPES)[number];
+
+export const WEAPON_CATEGORIES = ['arcane', 'bow', 'brawling', 'dagger', 'firearm', 'flail', 'heavy', 'spear', 'sword', 'thrown'] as const;
+export type WeaponCategory = (typeof WEAPON_CATEGORIES)[number];
+
+export const HANDEDNESS = ['one-handed', 'two-handed'] as const;
+export type Handedness = (typeof HANDEDNESS)[number];
 
 // damageTypes = affinity elements + "untyped".
 export const DAMAGE_TYPES = [...ELEMENTS, 'untyped'] as const;
