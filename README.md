@@ -77,6 +77,7 @@ One mapper, three front-ends, one transport:
 | Journals — note → one-page entry, folder → multi-page entry | ✅ verified live |
 | Item types — equipment, consumables/loot, abilities/spells, classes/features (17 total) | ✅ verified live |
 | Compendium push (`--pack`, via execute-js) | ✅ verified live |
+| Multi-world plugin (one vault → many worlds, folder-routed + cross-world push) | ✅ |
 | D&D 5e | ⏳ next |
 
 ## Quick start
@@ -216,13 +217,22 @@ The intended workflow — push the note you're editing.
 2. Copy `plugin/manifest.json` and `plugin/main.js` into your vault at
    `<vault>/.obsidian/plugins/obsidian-to-foundry/` (or symlink the folder).
 3. Enable **Obsidian to Foundry** in Settings → Community plugins.
-4. In its settings, fill **Relay URL**, **API key**, **System**, and click
-   **Test relay** to list connected worlds and copy your **Client ID**.
-5. Open a note and run **Push note to Foundry** (ribbon ⚔ or command palette).
-   Also: **Push all notes in current folder**, right-click a folder →
-   **Push folder to Foundry**, and **Copy Foundry JSON to clipboard**.
-6. To mirror Foundry-owned actors the other way, run **Pull actors from Foundry**
+4. In its settings, fill **Relay URL** + **API key**, then add one or more
+   **Worlds** — each a *name + vault folder + Client ID* (use **Test relay** to
+   list connected worlds and copy each id). One relay, many worlds.
+5. Open a note and run **Push active note to its world** (ribbon ⚔) — it targets
+   the world whose folder the note lives under. Also: **Push active note to
+   world…** (pick any world — copy an entity between worlds, or push shared
+   content), **Push all notes in current folder**, right-click a folder →
+   **Push folder to Foundry / to world…**, and **Copy Foundry JSON to clipboard**.
+6. To mirror Foundry-owned actors the other way, run **Pull actors from a world**
    or **Refresh this note from Foundry** — see [Pulling actors](#pulling-actors-from-foundry-read-only-mirror).
+
+**Multiple worlds, one vault.** Keeping one vault per game system? Configure a
+world per campaign (each mapped to a top-level folder). A note pushes to its
+folder's world automatically; *Push to world…* overrides that. A shared
+`Library/` folder (under no world) holds author-once content you push into any
+world. See the generated vault README for a full layout.
 
 ### B. CLI push
 
