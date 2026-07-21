@@ -15,6 +15,7 @@ import type { FoundryDocument, Frontmatter, JournalSource, MapResult, NoteResolv
 import { buildJournalEntry, mapNote, parseWikiLink, renderNote, slugify, spliceManagedBlock } from '../src/core/index.ts';
 import type { RelayConfig } from '../src/transport/index.ts';
 import { RelayClient } from '../src/transport/index.ts';
+import { worldForPath } from '../src/routing.ts';
 
 interface WorldConfig {
 	/** Display name shown in pickers. */
@@ -104,12 +105,7 @@ export default class OtfPlugin extends Plugin {
 
 	/** The configured world whose folder contains `path` (longest prefix wins). */
 	private worldForPath(path: string): WorldConfig | null {
-		let best: WorldConfig | null = null;
-		for (const w of this.settings.worlds) {
-			const folder = normalizePath(w.folder);
-			if (w.clientId && (path === folder || path.startsWith(folder + '/')) && (!best || folder.length > normalizePath(best.folder).length)) best = w;
-		}
-		return best;
+		return worldForPath(this.settings.worlds, path);
 	}
 
 	/** Pick a world (auto if only one is configured). */
