@@ -73,7 +73,8 @@ One mapper, three front-ends, one transport:
 | Relay transport — idempotent upsert | ✅ verified live |
 | Obsidian plugin (push / copy, settings) | ✅ builds & typechecks |
 | Standalone `basic` Items (attack notes pushed on their own) | ✅ verified live |
-| `character` actor, more Item types, D&D 5e | ⏳ next |
+| Pull (Foundry → Obsidian): read-only mirror of character/party/stash/npc | ✅ verified live |
+| More Item types, D&D 5e | ⏳ next |
 
 ## Quick start
 
@@ -172,6 +173,8 @@ The intended workflow — push the note you're editing.
 5. Open a note and run **Push note to Foundry** (ribbon ⚔ or command palette).
    Also: **Push all notes in current folder**, right-click a folder →
    **Push folder to Foundry**, and **Copy Foundry JSON to clipboard**.
+6. To mirror Foundry-owned actors the other way, run **Pull actors from Foundry**
+   or **Refresh this note from Foundry** — see [Pulling actors](#pulling-actors-from-foundry-read-only-mirror).
 
 ### B. CLI push
 
@@ -191,6 +194,59 @@ Zero infrastructure. `node src/cli.ts build note.md`, then open
 `foundry/import-macro.js`, paste the JSON into `docs`, and run it as a Script
 macro. Same idempotency (keyed on `flags.obsidianToFoundry.vaultId`); it
 full-replaces embedded items so re-running keeps attacks in sync.
+
+## Pulling actors from Foundry (read-only mirror)
+
+Some actors are **edited inside Foundry** — players level up and spend resources
+on their own sheets; the party and stash are Foundry-side aggregations. Pushing
+those from Obsidian would clobber live state, so instead you **pull** them:
+one-directional, Foundry → Obsidian, read-only.
+
+- **`character`, `party`, `stash`** are pull-only (pushing them is refused).
+- **`npc`** you author in Obsidian and push; you can *also* pull it to view its
+  live Foundry state.
+
+Each pulled actor becomes `Actors/<type>/<name>.md`. The tool owns exactly one
+fenced region and a few frontmatter keys (`fu-type`, `name`, `foundry-uuid`,
+`foundry-synced`); **your own prose and frontmatter are preserved** on every
+re-pull, so a pulled note is a safe place to keep session links and GM notes:
+
+```markdown
+---
+campaign: coastal-run        # your keys — untouched
+fu-type: character           # managed
+name: Aline                  # managed
+foundry-uuid: Actor.HzVI…    # managed — the re-pull key
+foundry-synced: 2026-07-21T… # managed
+---
+My own backstory + [[session-3]] notes live here, above the block.
+
+<!-- otf:foundry-state -->
+_Synced from Foundry — regenerated on each pull; edits inside are overwritten._
+
+## Aline — level 5 character
+**Attributes** DEX d8 · INS d8 · MIG d10 · WLP d8
+**HP** 30/55 · **MP** 20/45 · …
+<!-- /otf -->
+```
+
+Party notes link their members as `[[Name]]`, so the whole roster is navigable
+in Obsidian.
+
+**Plugin:** *Pull actors from Foundry* (imports the types set in settings) and
+*Refresh this note from Foundry* (re-pulls the active note by its `foundry-uuid`).
+Configure **Pull folder** and **Pull types** in settings.
+
+**CLI:**
+
+```sh
+export OTF_RELAY_URL=http://your-relay-host:3010 OTF_API_KEY=… OTF_CLIENT_ID=…
+node src/cli.ts pull --type character,party,stash --outdir vault/Actors
+```
+
+> `/get` returns Foundry's *stored* data, so derived values (HP/MP max, combat
+> defenses) aren't in the payload — the renderer recomputes max from the model
+> formula and shows stored values otherwise.
 
 ## Self-hosting the relay
 

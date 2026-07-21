@@ -1,10 +1,11 @@
 // Fabula Ultima (projectfu) system mapper. Dispatches on `fu-type` frontmatter
 // to the right document mapper. NPCs first; character/party/stash and Items
 // follow (see ROADMAP.md).
-import type { MapInput, MapResult, SystemMapper } from '../../types.ts';
+import type { MapInput, MapResult, PullInput, PullResult, SystemMapper } from '../../types.ts';
 import { SYSTEM_ID } from './config.ts';
 import { mapBasicItem } from './item.ts';
 import { mapNpc } from './npc.ts';
+import { renderActor } from './reverse.ts';
 
 const mappers: Record<string, (input: MapInput) => MapResult> = {
 	npc: mapNpc,
@@ -24,6 +25,11 @@ export const fabulaUltima: SystemMapper = {
 		const type = String(t);
 		const mapper = mappers[type];
 		if (!mapper) {
+			// Pull-only actor types have no forward mapper by design — refuse a push
+			// with a clear message rather than a generic "unsupported".
+			if (PULL_ONLY.has(type)) {
+				return { ok: false, errors: [`fu-type "${type}" is pull-only (edited in Foundry); it cannot be pushed.`], warnings: [] };
+			}
 			return {
 				ok: false,
 				errors: [`Unsupported fu-type "${type}". Supported: ${Object.keys(mappers).join(', ')}.`],
@@ -32,4 +38,11 @@ export const fabulaUltima: SystemMapper = {
 		}
 		return mapper(input);
 	},
+
+	render(input: PullInput): PullResult {
+		return renderActor(input);
+	},
 };
+
+// Edited inside Foundry — pulled read-only, never pushed (see ROADMAP Phase R).
+const PULL_ONLY = new Set(['character', 'party', 'stash']);

@@ -62,8 +62,36 @@ export interface FoundryDocument {
 	flags: Record<string, unknown>;
 }
 
+/** Input to the reverse (Pull) renderer: a full Foundry source document. */
+export interface PullInput {
+	/** The stored document as returned by the relay's /get (`.data`). */
+	doc: Record<string, unknown>;
+	/**
+	 * Resolves a referenced actor uuid (e.g. a party member) to its display name,
+	 * so the renderer can emit a `[[link]]` instead of a raw `Actor.<id>`.
+	 * Built from the /search listing by the caller; optional.
+	 */
+	resolveUuid?: (uuid: string) => string | undefined;
+}
+
+export interface PullResult {
+	ok: boolean;
+	/** Managed frontmatter keys to merge into the note (user keys are preserved). */
+	frontmatter?: Record<string, unknown>;
+	/** Rendered markdown — the inner content of the managed `otf:foundry-state` block. */
+	body?: string;
+	/** Suggested filename stem (the document name). */
+	name?: string;
+	/** Actor subtype (character|npc|party|stash) — used to bucket pulled notes. */
+	subType?: string;
+	errors: string[];
+	warnings: string[];
+}
+
 /** One per Foundry game system (projectfu, dnd5e, ...). */
 export interface SystemMapper {
 	readonly id: string;
 	map(input: MapInput): MapResult;
+	/** Reverse (Pull) direction: render a Foundry source doc into note content. */
+	render?(input: PullInput): PullResult;
 }

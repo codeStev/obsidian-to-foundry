@@ -13,7 +13,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import process from 'node:process';
 import matter from 'gray-matter';
 import type { FoundryDocument, Frontmatter, MapResult, NoteResolver, ResolvedNote } from './core/index.ts';
-import { mapNote, slugify } from './core/index.ts';
+import { mapNote, renderNote, slugify, spliceManagedBlock } from './core/index.ts';
 import type { RelayConfig } from './transport/index.ts';
 import { RelayClient } from './transport/index.ts';
 
@@ -22,15 +22,18 @@ const USAGE = `otf — Obsidian → Foundry document builder
 Usage:
   otf build <note.md|dir> [more ...] [options]     map to JSON
   otf push  <note.md|dir> [more ...] [options]     map + upsert into Foundry
+  otf pull  [options]                              mirror Foundry actors into notes
 
 Options:
   --system <id>      Foundry system id (default: projectfu, or note "system" frontmatter)
   --vault <dir>      vault root for resolving [[links]] (default: cwd)
   --outdir <dir>     build: write <slug>.json into <dir> (default: stdout)
+                     pull: root for mirrored notes (default: <vault>/Actors)
   --out <file>       build: write a single note's JSON to <file>
-  --relay <url>      push: relay base URL      (env OTF_RELAY_URL)
-  --api-key <key>    push: relay x-api-key      (env OTF_API_KEY)
-  --client-id <id>   push: connected world id   (env OTF_CLIENT_ID)
+  --type <list>      pull: actor subtypes, comma-separated (default: character,party,stash)
+  --relay <url>      push/pull: relay base URL   (env OTF_RELAY_URL)
+  --api-key <key>    push/pull: relay x-api-key   (env OTF_API_KEY)
+  --client-id <id>   push/pull: connected world id (env OTF_CLIENT_ID)
   -h, --help         Show this help
 `;
 
@@ -39,10 +42,13 @@ interface Options {
 	vault?: string;
 	outdir?: string;
 	out?: string;
+	type?: string;
 	relay?: string;
 	apiKey?: string;
 	clientId?: string;
 }
+
+const DEFAULT_PULL_TYPES = ['character', 'party', 'stash'];
 
 interface Mapped {
 	stem: string;
@@ -57,7 +63,7 @@ async function main(argv: string[]): Promise<number> {
 		return 0;
 	}
 	const cmd = args.shift();
-	if (cmd !== 'build' && cmd !== 'push') {
+	if (cmd !== 'build' && cmd !== 'push' && cmd !== 'pull') {
 		process.stderr.write(`Unknown command "${cmd}".\n\n${USAGE}`);
 		return 1;
 	}
@@ -70,6 +76,7 @@ async function main(argv: string[]): Promise<number> {
 		else if (a === '--vault') opts.vault = args[++i];
 		else if (a === '--outdir') opts.outdir = args[++i];
 		else if (a === '--out') opts.out = args[++i];
+		else if (a === '--type') opts.type = args[++i];
 		else if (a === '--relay') opts.relay = args[++i];
 		else if (a === '--api-key') opts.apiKey = args[++i];
 		else if (a === '--client-id') opts.clientId = args[++i];
@@ -78,6 +85,9 @@ async function main(argv: string[]): Promise<number> {
 			return 1;
 		} else inputs.push(a);
 	}
+
+	if (cmd === 'pull') return runPull(opts);
+
 	if (!inputs.length) {
 		process.stderr.write(`No input files.\n\n${USAGE}`);
 		return 1;
@@ -135,6 +145,90 @@ async function runPush(files: string[], opts: Options, resolver: NoteResolver): 
 		}
 	}
 	return failed ? 1 : 0;
+}
+
+// --- pull (reverse: Foundry -> Obsidian) -----------------------------------
+
+async function runPull(opts: Options): Promise<number> {
+	const config = resolveRelayConfig(opts);
+	if ('error' in config) {
+		process.stderr.write(`${config.error}\n`);
+		return 1;
+	}
+	const systemId = opts.system ?? 'projectfu';
+	const wanted = new Set((opts.type ?? DEFAULT_PULL_TYPES.join(',')).split(',').map((s) => s.trim()).filter(Boolean));
+	const outRoot = resolve(opts.outdir ?? join(opts.vault ?? process.cwd(), 'Actors'));
+
+	const client = new RelayClient(config);
+	const listed = await client.search('documentType:Actor');
+	if (!listed.ok) {
+		process.stderr.write(`  ✗ search failed: ${listed.error}\n`);
+		return 1;
+	}
+	const hits = listed.hits.filter((h) => wanted.has(h.subType));
+	if (!hits.length) {
+		process.stderr.write(`No actors of type ${[...wanted].join('/')} found.\n`);
+		return 0;
+	}
+	// uuid -> name over ALL actors, so party members resolve to [[links]] even
+	// when that member's own type wasn't requested.
+	const nameByUuid = new Map(listed.hits.map((h) => [h.uuid, h.name]));
+	const resolveUuid = (uuid: string): string | undefined => nameByUuid.get(uuid);
+	const usedPaths = new Map<string, string>(); // dest -> uuid, to avoid clobbering same-named actors
+
+	let failed = 0;
+	let pulled = 0;
+	for (const hit of hits) {
+		const got = await client.get(hit.uuid);
+		if (!got.ok || !got.data) {
+			process.stderr.write(`  ✗ ${hit.name}: get failed — ${got.error ?? 'no data'}\n`);
+			failed++;
+			continue;
+		}
+		const r = renderNote({ systemId, doc: got.data, resolveUuid });
+		if (!r.ok || !r.body || !r.frontmatter) {
+			logErr(hit.name, r.errors);
+			failed++;
+			continue;
+		}
+		const dest = uniqueDest(join(outRoot, r.subType ?? hit.subType, `${safeFileName(r.name ?? hit.name)}.md`), hit.uuid, usedPaths);
+		writePulledNote(dest, r.frontmatter, r.body);
+		process.stderr.write(`  ✓ pulled ${hit.subType}/${r.name} → ${relative(process.cwd(), dest)}\n`);
+		pulled++;
+	}
+	process.stderr.write(`Pulled ${pulled}, ${failed} failed.\n`);
+	return failed ? 1 : 0;
+}
+
+/** Keep same-named actors from clobbering each other: suffix a short uuid slug. */
+function uniqueDest(dest: string, uuid: string, used: Map<string, string>): string {
+	if (used.get(dest) === uuid || !used.has(dest)) {
+		used.set(dest, uuid);
+		return dest;
+	}
+	const suffixed = dest.replace(/\.md$/, `-${uuid.split('.').pop()!.slice(0, 6)}.md`);
+	used.set(suffixed, uuid);
+	return suffixed;
+}
+
+/** Write/refresh a mirrored note: merge managed frontmatter + block, keep prose. */
+function writePulledNote(dest: string, managed: Frontmatter, block: string): void {
+	let data: Frontmatter = {};
+	let content = '';
+	if (existsSync(dest)) {
+		const parsed = matter(readFileSync(dest, 'utf8'));
+		data = parsed.data as Frontmatter;
+		content = parsed.content;
+	}
+	const merged = { ...data, ...managed };
+	const body = spliceManagedBlock(content, block);
+	mkdirSync(dirname(dest), { recursive: true });
+	writeFileSync(dest, matter.stringify(body, merged));
+}
+
+/** Filesystem-safe note name (Obsidian forbids these in filenames). */
+function safeFileName(name: string): string {
+	return name.replace(/[\\/:*?"<>|#^[\]]/g, '-').replace(/\s+/g, ' ').trim() || 'actor';
 }
 
 function mapFile(file: string, opts: Options, resolver: NoteResolver): Mapped | null {

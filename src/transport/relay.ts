@@ -27,6 +27,32 @@ export interface PushResult {
 	error?: string;
 }
 
+/** One row from a /search listing (a document reference, not its full data). */
+export interface SearchHit {
+	name: string;
+	uuid: string;
+	/** Actor subtype: character | npc | party | stash (Item subtype for items). */
+	subType: string;
+	documentType: string;
+	folder: string | null;
+	icon?: string;
+}
+
+export interface SearchResult {
+	ok: boolean;
+	hits: SearchHit[];
+	status: number;
+	error?: string;
+}
+
+export interface GetResult {
+	ok: boolean;
+	/** The full source document (Foundry returns stored, not derived, data). */
+	data?: Record<string, unknown>;
+	status: number;
+	error?: string;
+}
+
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export class RelayClient {
@@ -45,8 +71,7 @@ export class RelayClient {
 		const entityType = info?.documentClass ?? 'Actor';
 		const foundryId = stableFoundryId(vaultId);
 
-		const base = this.#config.baseUrl.replace(/\/+$/, '');
-		const url = `${base}/create?clientId=${encodeURIComponent(this.#config.clientId)}`;
+		const url = this.#url('create');
 		const payload = {
 			entityType,
 			keepId: true,
@@ -66,6 +91,55 @@ export class RelayClient {
 			return { ok: false, vaultId, foundryId, documentClass: entityType, status: 0, error: err instanceof Error ? err.message : String(err) };
 		}
 	}
+
+	/**
+	 * List documents matching a relay `filter` (e.g. `documentType:Actor`) for
+	 * the reverse (Pull) direction. Returns lightweight references; call `get`
+	 * for a hit's full data.
+	 */
+	async search(filter: string): Promise<SearchResult> {
+		const url = `${this.#url('search')}&filter=${encodeURIComponent(filter)}`;
+		try {
+			const res = await this.#fetch(url, { method: 'GET', headers: { 'x-api-key': this.#config.apiKey } });
+			const body = (await res.json().catch(() => undefined)) as { results?: unknown } | undefined;
+			if (!res.ok) return { ok: false, hits: [], status: res.status, error: bodyError(body, res.status) };
+			const hits = Array.isArray(body?.results) ? body!.results!.map(toHit) : [];
+			return { ok: true, hits, status: res.status };
+		} catch (err) {
+			return { ok: false, hits: [], status: 0, error: err instanceof Error ? err.message : String(err) };
+		}
+	}
+
+	/** Fetch a single document's full source data by its Foundry uuid. */
+	async get(uuid: string): Promise<GetResult> {
+		const url = `${this.#url('get')}&uuid=${encodeURIComponent(uuid)}`;
+		try {
+			const res = await this.#fetch(url, { method: 'GET', headers: { 'x-api-key': this.#config.apiKey } });
+			const body = (await res.json().catch(() => undefined)) as { data?: Record<string, unknown> } | undefined;
+			if (!res.ok) return { ok: false, status: res.status, error: bodyError(body, res.status) };
+			return { ok: true, data: body?.data, status: res.status };
+		} catch (err) {
+			return { ok: false, status: 0, error: err instanceof Error ? err.message : String(err) };
+		}
+	}
+
+	/** Base URL for a relay endpoint, already carrying the clientId query param. */
+	#url(endpoint: string): string {
+		const base = this.#config.baseUrl.replace(/\/+$/, '');
+		return `${base}/${endpoint}?clientId=${encodeURIComponent(this.#config.clientId)}`;
+	}
+}
+
+function toHit(r: unknown): SearchHit {
+	const o = (r ?? {}) as Record<string, unknown>;
+	return {
+		name: String(o['name'] ?? ''),
+		uuid: String(o['uuid'] ?? ''),
+		subType: String(o['subType'] ?? ''),
+		documentType: String(o['documentType'] ?? ''),
+		folder: (o['folder'] as string | null) ?? null,
+		icon: typeof o['icon'] === 'string' ? o['icon'] : undefined,
+	};
 }
 
 function bodyError(body: unknown, status: number): string {

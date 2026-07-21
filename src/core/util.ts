@@ -39,6 +39,54 @@ export function markdownToHtml(md: unknown): string {
 }
 
 /**
+ * Minimal HTML -> markdown for pulling a document's `description` (an HTMLField)
+ * back into a note. The inverse of markdownToHtml; deliberately tiny — the
+ * plugin can swap in a richer converter later.
+ */
+export function htmlToMarkdown(html: unknown): string {
+	const s = String(html ?? '');
+	if (!s.trim()) return '';
+	return s
+		.replace(/<\s*br\s*\/?\s*>/gi, '\n')
+		.replace(/<\/\s*p\s*>/gi, '\n\n')
+		.replace(/<[^>]+>/g, '')
+		.replace(/&nbsp;/g, ' ')
+		.replace(/&amp;/g, '&')
+		.replace(/&lt;/g, '<')
+		.replace(/&gt;/g, '>')
+		.replace(/&quot;/g, '"')
+		.replace(/&#0?39;/g, "'")
+		.replace(/\n{3,}/g, '\n\n')
+		.trim();
+}
+
+// A pulled note owns exactly one fenced region; everything outside it (user
+// prose, user frontmatter) is preserved across re-pulls.
+export const MANAGED_OPEN = '<!-- otf:foundry-state -->';
+export const MANAGED_CLOSE = '<!-- /otf -->';
+
+/** Wrap rendered markdown in the managed-region markers (with a warning note). */
+export function wrapManagedBlock(inner: string): string {
+	return `${MANAGED_OPEN}\n_Synced from Foundry — regenerated on each pull; edits inside are overwritten._\n\n${inner.trim()}\n${MANAGED_CLOSE}`;
+}
+
+/**
+ * Replace the managed block in a note body, or append one if absent. Text before
+ * and after the markers (the user's own prose) is left untouched.
+ */
+export function spliceManagedBlock(body: string, inner: string): string {
+	const block = wrapManagedBlock(inner);
+	const start = body.indexOf(MANAGED_OPEN);
+	if (start === -1) {
+		const trimmed = body.replace(/\s+$/, '');
+		return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+	}
+	const closeAt = body.indexOf(MANAGED_CLOSE, start);
+	const end = closeAt === -1 ? body.length : closeAt + MANAGED_CLOSE.length;
+	return body.slice(0, start) + block + body.slice(end);
+}
+
+/**
  * Stamp the idempotency flag every document carries. `documentClass` records
  * whether this is an Actor or Item so the transport/macro target the right
  * collection; it's omitted for Actors to keep their output unchanged.

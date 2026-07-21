@@ -132,6 +132,61 @@ interface SystemMapper {
 - Remaining: more Item types (weapons with all fields, spells, skills,
   consumables); richer embedding on actors.
 
+### Phase R — Reverse sync (Pull): read-only mirror of Foundry actors ✅ DONE
+
+PCs, party, and stash are **edited inside Foundry** (see
+[[character-sync-constraint]]). Rather than a risky merge, the decision
+(2026-07-21) is a **one-directional Pull**: Foundry → Obsidian, read-only.
+No merge, no conflict handling, no read-modify-write. Push stays exactly as
+today (NPC authoring + `basic` items); `character`, `party`, `stash` never
+push.
+
+**Per-type policy**
+
+| Type | Push (Obsidian→Foundry) | Pull (Foundry→Obsidian) |
+|------|--------------------------|--------------------------|
+| `npc` | ✅ authoring (existing) | ✅ view live state |
+| `basic` item | ✅ (existing) | — |
+| `character` | ❌ pull-only | ✅ |
+| `party` | ❌ pull-only | ✅ |
+| `stash` | ❌ pull-only | ✅ |
+
+**Relay read API (verified live against the world):**
+- `GET /search?clientId=&filter=documentType:Actor` → `results[]` of
+  `{name, uuid, subType, folder, icon}`; `subType` ∈ character/npc/party/stash.
+- `GET /get?clientId=&uuid=Actor.<id>` → `{ data: <full source document> }`.
+  Note: `/get` returns **stored source**, so derived fields (`resources.hp.max`,
+  `derived.def.value`) are absent — recompute max via the model formula
+  (`attr.base×5 + level + bonus`) when rendering; show stored values otherwise.
+
+**Design**
+- **Transport**: add `RelayClient.search(filter)` and `.get(uuid)` (unwrap
+  `.data`). Read-only; no new write paths.
+- **Core reverse renderer** (per system, env-agnostic): `render(doc, subType)`
+  → the note's managed content. Reuses the forward config vocabulary
+  (attributes/species/affinities…) so pulled notes read like authored ones.
+  HTML `description` → markdown.
+- **Managed-region rule** (mirror of the push side's "never clobber"):
+  regenerate only a fenced `<!-- otf:foundry-state --> … <!-- /otf -->` block
+  and our own frontmatter keys (`fu-type`, `name`, `foundry-uuid`, a
+  `foundry-synced` timestamp). User prose and user frontmatter keys outside the
+  managed region are preserved on re-pull.
+- **Binding**: `foundry-uuid: Actor.<id>` in frontmatter is the re-pull key
+  (survives renames). No vaultId flag needed for pull.
+- **CLI**: `otf pull [--type character,party,...] [--outdir <vault>/Actors]`
+  — `/search`, group by `subType`, write/refresh `<outdir>/<subType>/<name>.md`.
+- **Plugin**: "Pull actors from Foundry" (modal: pick type(s)/actors),
+  "Refresh this note from Foundry" (re-pull active note by its `foundry-uuid`).
+- **Guardrail**: pushing a `character`/`party`/`stash` note is refused with a
+  clear message (today they're simply skipped — no forward mapper exists).
+
+**Milestone met (verified live):** `otf pull` mirrored every world actor
+(character/party/stash/npc) into `Actors/<type>/`; descriptions rendered md,
+party members linked as `[[Name]]`, same-named actors de-duped by a uuid
+suffix, and re-pull preserved user prose + frontmatter (only the managed block
++ `foundry-synced` changed). Plugin exposes the same via *Pull actors from
+Foundry* / *Refresh this note from Foundry*. 8 new tests (27 total).
+
 ### Phase 5 — Second system (D&D 5e)
 - Add a 5e mapper. Deeper/nested schema validates that `SystemMapper`
   generalizes. Refactor the interface only as the second impl forces.

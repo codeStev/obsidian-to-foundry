@@ -3,10 +3,10 @@
 // then pushes via the shared `transport` RelayClient (wrapping Obsidian's
 // requestUrl so relay calls aren't blocked by CORS). `[[attack]]` links are
 // pre-resolved via metadataCache into the sync NoteResolver core expects.
-import type { TAbstractFile, TFile } from 'obsidian';
-import { Menu, Notice, Plugin, PluginSettingTab, Setting, TFolder, requestUrl } from 'obsidian';
+import type { TAbstractFile } from 'obsidian';
+import { Menu, Notice, Plugin, PluginSettingTab, Setting, TFile, TFolder, normalizePath, requestUrl } from 'obsidian';
 import type { FoundryDocument, Frontmatter, MapResult, NoteResolver, ResolvedNote } from '../src/core/index.ts';
-import { mapNote, parseWikiLink } from '../src/core/index.ts';
+import { mapNote, parseWikiLink, renderNote, spliceManagedBlock } from '../src/core/index.ts';
 import type { RelayConfig } from '../src/transport/index.ts';
 import { RelayClient } from '../src/transport/index.ts';
 
@@ -15,9 +15,13 @@ interface OtfSettings {
 	apiKey: string;
 	clientId: string;
 	system: string;
+	/** Vault folder that mirrored (pulled) actor notes are written under. */
+	pullFolder: string;
+	/** Comma-separated actor subtypes to pull (character/party/stash/npc). */
+	pullTypes: string;
 }
 
-const DEFAULT_SETTINGS: OtfSettings = { relayUrl: '', apiKey: '', clientId: '', system: 'projectfu' };
+const DEFAULT_SETTINGS: OtfSettings = { relayUrl: '', apiKey: '', clientId: '', system: 'projectfu', pullFolder: 'Actors', pullTypes: 'character,party,stash' };
 
 export default class OtfPlugin extends Plugin {
 	settings: OtfSettings = { ...DEFAULT_SETTINGS };
@@ -37,6 +41,8 @@ export default class OtfPlugin extends Plugin {
 				else new Notice('otf: no active note / folder.');
 			},
 		});
+		this.addCommand({ id: 'pull-actors', name: 'Pull actors from Foundry', callback: () => void this.pullActors() });
+		this.addCommand({ id: 'refresh-note', name: 'Refresh this note from Foundry', callback: () => void this.refreshActive() });
 
 		// Folder right-click → Push folder to Foundry.
 		this.registerEvent(
@@ -167,11 +173,131 @@ export default class OtfPlugin extends Plugin {
 		new Notice(`otf: copied "${res.doc.name}" JSON to clipboard.`);
 	}
 
+	// --- pull (reverse: Foundry -> Obsidian) --------------------------------
+
+	async pullActors(): Promise<void> {
+		const cfg = this.relayConfig();
+		if (!cfg) {
+			new Notice('otf: set relay URL, API key, and client ID in settings first.', 8000);
+			return;
+		}
+		const types = new Set(this.settings.pullTypes.split(',').map((s) => s.trim()).filter(Boolean));
+		if (!types.size) {
+			new Notice('otf: set "Pull types" in settings (e.g. character,party,stash).', 8000);
+			return;
+		}
+		const client = new RelayClient(cfg, requestUrlFetch);
+		new Notice('otf: searching Foundry actors…');
+		const listed = await client.search('documentType:Actor');
+		if (!listed.ok) {
+			new Notice(`otf: search failed — ${listed.error}`, 8000);
+			return;
+		}
+		const hits = listed.hits.filter((h) => types.has(h.subType));
+		if (!hits.length) {
+			new Notice(`otf: no ${[...types].join('/')} actors in Foundry.`, 7000);
+			return;
+		}
+		// uuid -> name over ALL actors, so party members resolve to [[links]].
+		const nameByUuid = new Map(listed.hits.map((h) => [h.uuid, h.name]));
+		const resolveUuid = (uuid: string): string | undefined => nameByUuid.get(uuid);
+
+		let pulled = 0;
+		let failed = 0;
+		for (const hit of hits) {
+			try {
+				if (await this.pullOne(client, hit.uuid, resolveUuid)) pulled++;
+				else failed++;
+			} catch (e) {
+				failed++;
+				console.warn('otf: pull failed', hit.name, e);
+			}
+		}
+		new Notice(`otf: pulled ${pulled}, ${failed} failed.` + (failed ? ' See console.' : ''), 9000);
+	}
+
+	async refreshActive(): Promise<void> {
+		const file = this.app.workspace.getActiveFile();
+		if (!file) {
+			new Notice('otf: no active note.');
+			return;
+		}
+		const uuid = this.app.metadataCache.getFileCache(file)?.frontmatter?.['foundry-uuid'];
+		if (typeof uuid !== 'string' || !uuid) {
+			new Notice('otf: this note has no "foundry-uuid" — pull it first.', 7000);
+			return;
+		}
+		const cfg = this.relayConfig();
+		if (!cfg) {
+			new Notice('otf: set relay URL, API key, and client ID in settings first.', 8000);
+			return;
+		}
+		const got = await new RelayClient(cfg, requestUrlFetch).get(uuid);
+		if (!got.ok || !got.data) {
+			new Notice(`otf: refresh failed — ${got.error ?? 'no data'}`, 8000);
+			return;
+		}
+		const r = renderNote({ systemId: this.settings.system, doc: got.data });
+		if (!r.ok || !r.body || !r.frontmatter) {
+			new Notice(`otf: cannot render — ${r.errors.join('; ')}`, 8000);
+			return;
+		}
+		await this.writeManaged(file, r.frontmatter, r.body);
+		new Notice(`otf: refreshed "${r.name}" from Foundry.`);
+	}
+
+	/** Fetch one actor, render it, and write/refresh its mirror note. */
+	private async pullOne(client: RelayClient, uuid: string, resolveUuid: (uuid: string) => string | undefined): Promise<boolean> {
+		const got = await client.get(uuid);
+		if (!got.ok || !got.data) {
+			console.warn('otf: get failed', uuid, got.error);
+			return false;
+		}
+		const r = renderNote({ systemId: this.settings.system, doc: got.data, resolveUuid });
+		if (!r.ok || !r.body || !r.frontmatter) {
+			console.warn('otf: render failed', uuid, r.errors);
+			return false;
+		}
+		const folder = normalizePath(`${this.settings.pullFolder}/${r.subType}`);
+		await this.ensureFolder(folder);
+		const path = normalizePath(`${folder}/${safeFileName(r.name ?? 'actor')}.md`);
+		const existing = this.app.vault.getAbstractFileByPath(path);
+		const file = existing instanceof TFile ? existing : await this.app.vault.create(path, spliceManagedBlock('', r.body));
+		await this.writeManaged(file, r.frontmatter, r.body);
+		return true;
+	}
+
+	/** Refresh a note's managed block + our frontmatter keys; preserve the rest. */
+	private async writeManaged(file: TFile, managed: Frontmatter, block: string): Promise<void> {
+		const content = await this.app.vault.read(file);
+		await this.app.vault.modify(file, spliceManagedBlock(content, block));
+		await this.app.fileManager.processFrontMatter(file, (fm) => Object.assign(fm, managed));
+	}
+
+	private async ensureFolder(path: string): Promise<void> {
+		let cur = '';
+		for (const part of path.split('/')) {
+			cur = cur ? `${cur}/${part}` : part;
+			if (!this.app.vault.getAbstractFileByPath(cur)) {
+				try {
+					await this.app.vault.createFolder(cur);
+				} catch {
+					// already created concurrently — ignore
+				}
+			}
+		}
+	}
+
 	relayConfig(): RelayConfig | null {
 		const { relayUrl, apiKey, clientId } = this.settings;
 		if (!relayUrl || !apiKey || !clientId) return null;
 		return { baseUrl: relayUrl, apiKey, clientId };
 	}
+}
+
+/** Filesystem-safe note name (Obsidian forbids these in filenames). */
+function safeFileName(name: string): string {
+	return name.replace(/[\\/:*?"<>|#^[\]]/g, '-').replace(/\s+/g, ' ').trim() || 'actor';
 }
 
 function markdownFilesIn(folder: TFolder): TFile[] {
@@ -247,6 +373,26 @@ class OtfSettingTab extends PluginSettingTab {
 			.addText((t) =>
 				t.setValue(this.plugin.settings.system).onChange(async (v) => {
 					this.plugin.settings.system = v.trim() || 'projectfu';
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName('Pull folder')
+			.setDesc('Vault folder that pulled actor notes are mirrored under (as <folder>/<type>/<name>.md).')
+			.addText((t) =>
+				t.setValue(this.plugin.settings.pullFolder).onChange(async (v) => {
+					this.plugin.settings.pullFolder = v.trim().replace(/^\/+|\/+$/g, '') || 'Actors';
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName('Pull types')
+			.setDesc('Actor subtypes "Pull actors from Foundry" imports (comma-separated). character/party/stash are read-only mirrors.')
+			.addText((t) =>
+				t.setValue(this.plugin.settings.pullTypes).onChange(async (v) => {
+					this.plugin.settings.pullTypes = v.trim() || 'character,party,stash';
 					await this.plugin.saveSettings();
 				}),
 			);
