@@ -76,7 +76,7 @@ One mapper, three front-ends, one transport:
 | Pull (Foundry → Obsidian): read-only mirror of character/party/stash/npc | ✅ verified live |
 | Journals — note → one-page entry, folder → multi-page entry | ✅ verified live |
 | Item types — equipment, consumables/loot, abilities/spells, classes/features (17 total) | ✅ verified live |
-| Compendium push (`--pack`, via execute-js) | ✅ built (needs execute-js enabled) |
+| Compendium push (`--pack`, via execute-js) | ✅ verified live |
 | D&D 5e | ⏳ next |
 
 ## Quick start
