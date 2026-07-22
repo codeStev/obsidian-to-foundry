@@ -28,7 +28,14 @@ tagged (pre-1.0).
   multi-world support: one vault targeting several Foundry worlds (folder-routed
   push + "Push to world…" for cross-world/shared content).
 
+- **Full-schema coverage**: every actor/item field the projectfu system defines
+  is now mappable — the NPC's villain/role/phases/study/multipart/…, and all
+  **23 Item types** including their embedded sub-models (ActionCost, Resource,
+  Targeting, EffectApplication, ImprovisedDamage, Progress, UseWeapon, Damage)
+  and the niche `rule`/`behavior`/`effect`/technosphere types. `_Templates/`
+  holds a fully-populated, commented example of each.
+
 ### Notes
-- Deep item sub-models (damage/resource/targeting tables, feature internals)
-  are left to Foundry for now.
+- Technosphere spheres (`hoplosphere`/`mnemosphere*`) map their scalar fields;
+  their registered subtypes and slotted contents are finished on the sheet.
 - Compendium push requires the REST API module's `execute-js` to be enabled.
