@@ -111,9 +111,55 @@ test('project maps potency/area/flawed with enum validation', () => {
 test('spell uses V1 attributes and an mp cost', () => {
 	const s = sys({ 'fu-type': 'spell', name: 'Fireball', attributes: ['ins', 'mig'], accuracy: 0, defense: 'mdef', duration: 'instantaneous', offensive: true, mpCost: 10 });
 	assert.deepEqual(s.attributes, { primary: { value: 'ins' }, secondary: { value: 'mig' } });
-	assert.deepEqual(s.cost, { resource: 'mp', amount: 10 });
+	assert.deepEqual(s.cost, { resource: 'mp', amount: '10' });
 	assert.equal(s.defense, 'mdef');
 	assert.equal(s.isOffensive.value, true);
+});
+
+test('spell maps the full embedded schema (cost/resource/targeting/effects/impdamage/rollInfo)', () => {
+	const s = sys({
+		'fu-type': 'spell',
+		name: 'Inferno',
+		cost: { resource: 'mp', amount: '20', perTarget: true },
+		resource: { enabled: true, amount: '10', type: 'hp' },
+		targeting: { rule: 'multiple', max: 3 },
+		effects: { entries: ['Burning'], prompt: true, duration: { event: 'endOfTurn', interval: 1, tracking: 'source' } },
+		impdamage: { value: 15, impType: 'massive', type: 'fire' },
+		rollInfo: { hrZero: true, attributes: ['ins', 'mig'], accuracy: 2, damage: { value: 12, type: 'fire' } },
+	});
+	assert.deepEqual(s.cost, { resource: 'mp', amount: '20', perTarget: true });
+	assert.deepEqual(s.resource, { enabled: true, amount: '10', type: 'hp' });
+	assert.deepEqual(s.targeting, { rule: 'multiple', max: 3 });
+	assert.deepEqual(s.effects.duration, { event: 'endOfTurn', interval: 1, tracking: 'source' });
+	assert.deepEqual(s.impdamage, { hasImpDamage: { value: true }, value: 15, impType: { value: 'massive' }, type: { value: 'fire' } });
+	assert.deepEqual(s.rollInfo.damage, { hasDamage: { value: true }, value: 12, type: { value: 'fire' } });
+	assert.deepEqual(s.rollInfo.attributes, { primary: { value: 'ins' }, secondary: { value: 'mig' } });
+});
+
+test('skill maps damage(V2)/useWeapon/targeting/cost/rp', () => {
+	const s = sys({
+		'fu-type': 'skill',
+		name: 'Flurry',
+		attributes: ['dex', 'dex'],
+		useWeapon: { accuracy: true, damage: true, traits: false },
+		damage: 5,
+		damageType: 'physical',
+		targeting: { rule: 'single', max: 1 },
+		cost: { resource: 'ip', amount: '2' },
+		rp: { name: 'Combo', current: 0, step: 1, max: 4, enabled: true },
+		hasResource: true,
+	});
+	assert.deepEqual(s.damage, { value: 5, hasDamage: true, type: 'physical' }); // number → hasDamage:true
+	assert.deepEqual(s.useWeapon, { accuracy: true, damage: true, traits: false });
+	assert.deepEqual(s.targeting, { rule: 'single', max: 1 });
+	assert.deepEqual(s.cost, { resource: 'ip', amount: '2' });
+	assert.equal(s.rp.max, 4);
+	assert.equal(s.hasResource.value, true);
+});
+
+test('rejects invalid embedded enum values', () => {
+	assert.match(item({ 'fu-type': 'spell', name: 'X', targeting: { rule: 'everyone' } }).errors.join(' '), /targeting.rule/);
+	assert.match(item({ 'fu-type': 'spell', name: 'X', cost: { resource: 'gold' } }).errors.join(' '), /cost.resource/);
 });
 
 test('skill uses V2 attributes (plain strings) and a plain accuracy', () => {

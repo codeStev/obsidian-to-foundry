@@ -3,7 +3,7 @@
 // per-type mappers short and consistent, and centralise validation.
 import type { FoundryItem, MapInput, MapResult } from '../../types.ts';
 import { includes, markdownToHtml, withVaultFlag } from '../../util.ts';
-import { ATTRIBUTES } from './config.ts';
+import { ATTRIBUTES, DAMAGE_TYPES, EFFECT_DURATION, EFFECT_TRACKING, IMPROVISED_TYPES, RESOURCES, TARGETING_RULES } from './config.ts';
 
 /** A field source: inline frontmatter object or a resolved note's frontmatter. */
 export type Src = Record<string, unknown>;
@@ -147,4 +147,152 @@ export function standaloneItem(build: ItemBuilder): (input: MapInput) => MapResu
 export function withImg(item: FoundryItem, src: Src): FoundryItem {
 	if (typeof src['img'] === 'string') item.img = src['img'];
 	return item;
+}
+
+// --- embedded sub-model builders (full projectfu schema) -------------------
+// Low-level "read from one object, write to another" helpers used by the
+// sub-model builders below. `where` is used for validation messages.
+
+function obj(v: unknown): Src | undefined {
+	return v && typeof v === 'object' && !Array.isArray(v) ? (v as Src) : undefined;
+}
+function strInto(o: Src, key: string, out: Src, outKey = key): void {
+	if (o[key] != null) out[outKey] = String(o[key]);
+}
+function intInto(o: Src, key: string, out: Src, errors: string[], where: string, outKey = key): void {
+	if (o[key] == null) return;
+	const v = intOf(o[key], errors, `${where}.${key}`);
+	if (v != null) out[outKey] = v;
+}
+function boolInto(o: Src, key: string, out: Src, outKey = key): void {
+	if (typeof o[key] === 'boolean') out[outKey] = o[key];
+}
+function enumInto<T extends string>(o: Src, key: string, choices: readonly T[], out: Src, errors: string[], where: string, outKey = key): void {
+	if (o[key] == null) return;
+	if (!includes(choices, o[key])) errors.push(`${where}.${key} "${String(o[key])}" invalid (${choices.join('/')}).`);
+	else out[outKey] = o[key];
+}
+
+/** ActionCostDataModel: { resource, amount, perTarget }. `cost:` object or `mpCost:` shorthand. */
+export function costField(src: Src, system: Src, errors: string[], where: string): void {
+	const c = obj(src['cost']);
+	if (c) {
+		const out: Src = {};
+		enumInto(c, 'resource', RESOURCES, out, errors, `${where}.cost`);
+		strInto(c, 'amount', out); // amount is a string (may be a formula)
+		boolInto(c, 'perTarget', out);
+		if (Object.keys(out).length) system['cost'] = out;
+	} else if (src['mpCost'] != null) {
+		const v = intOf(src['mpCost'], errors, `${where}.mpCost`);
+		if (v != null) system['cost'] = { resource: 'mp', amount: String(v) };
+	}
+}
+
+/** ResourceDataModel: { enabled, amount, type }. */
+export function resourceField(src: Src, system: Src, errors: string[], where: string): void {
+	const r = obj(src['resource']);
+	if (!r) return;
+	const out: Src = {};
+	boolInto(r, 'enabled', out);
+	strInto(r, 'amount', out);
+	enumInto(r, 'type', RESOURCES, out, errors, `${where}.resource`);
+	if (Object.keys(out).length) system['resource'] = out;
+}
+
+/** TargetingDataModel: { rule, max (0–5) }. */
+export function targetingField(src: Src, system: Src, errors: string[], where: string): void {
+	const t = obj(src['targeting']);
+	if (!t) return;
+	const out: Src = {};
+	enumInto(t, 'rule', TARGETING_RULES, out, errors, `${where}.targeting`);
+	if (t['max'] != null) {
+		const v = intOf(t['max'], errors, `${where}.targeting.max`);
+		if (v != null && (v < 0 || v > 5)) errors.push(`${where}.targeting.max must be 0-5.`);
+		else if (v != null) out['max'] = v;
+	}
+	if (Object.keys(out).length) system['targeting'] = out;
+}
+
+/** EffectApplicationDataModel: { entries[], prompt, duration{event,interval,tracking} }. */
+export function effectsField(src: Src, system: Src, errors: string[], where: string): void {
+	const e = obj(src['effects']);
+	if (!e) return;
+	const out: Src = {};
+	if (Array.isArray(e['entries'])) out['entries'] = e['entries'].map(String);
+	boolInto(e, 'prompt', out);
+	const d = obj(e['duration']);
+	if (d) {
+		const dur: Src = {};
+		enumInto(d, 'event', EFFECT_DURATION, dur, errors, `${where}.effects.duration`);
+		intInto(d, 'interval', dur, errors, `${where}.effects.duration`);
+		enumInto(d, 'tracking', EFFECT_TRACKING, dur, errors, `${where}.effects.duration`);
+		if (Object.keys(dur).length) out['duration'] = dur;
+	}
+	if (Object.keys(out).length) system['effects'] = out;
+}
+
+/** ImprovisedDamageDataModel (V1): { hasImpDamage.value, value, impType.value, type.value }. */
+export function impDamageField(src: Src, system: Src, errors: string[], where: string): void {
+	const i = obj(src['impdamage']);
+	if (!i) return;
+	const out: Src = { hasImpDamage: { value: true } };
+	intInto(i, 'value', out, errors, `${where}.impdamage`);
+	if (i['impType'] != null) enumValueInto(i, 'impType', IMPROVISED_TYPES, out, errors, `${where}.impdamage`);
+	if (i['type'] != null) enumValueInto(i, 'type', DAMAGE_TYPES, out, errors, `${where}.impdamage`);
+	system['impdamage'] = out;
+}
+
+/** ProgressDataModel: { name, current, step, max, enabled, style } at system[schemaKey]. */
+export function progressField(src: Src, key: string, schemaKey: string, system: Src, errors: string[], where: string): void {
+	const p = obj(src[key]);
+	if (!p) return;
+	const out: Src = {};
+	strInto(p, 'name', out);
+	strInto(p, 'style', out);
+	intInto(p, 'current', out, errors, `${where}.${key}`);
+	intInto(p, 'step', out, errors, `${where}.${key}`);
+	intInto(p, 'max', out, errors, `${where}.${key}`);
+	boolInto(p, 'enabled', out);
+	if (Object.keys(out).length) system[schemaKey] = out;
+}
+
+/** UseWeaponDataModelV2 (skill): { accuracy, damage, traits } plain booleans. */
+export function useWeaponV2Field(src: Src, system: Src): void {
+	const u = obj(src['useWeapon']);
+	if (!u) return;
+	const out: Src = {};
+	boolInto(u, 'accuracy', out);
+	boolInto(u, 'damage', out);
+	boolInto(u, 'traits', out);
+	if (Object.keys(out).length) system['useWeapon'] = out;
+}
+
+/** DamageDataModelV2 (skill): number → {hasDamage,value}, or object; + damageType/hrZero/onRoll/onApply. */
+export function damageV2Field(src: Src, system: Src, errors: string[], where: string): void {
+	if (src['damage'] == null && src['damageType'] == null && src['hrZero'] == null) return;
+	const out: Src = {};
+	if (typeof src['damage'] === 'object' && src['damage'] !== null) {
+		const d = src['damage'] as Src;
+		intInto(d, 'value', out, errors, `${where}.damage`);
+		boolInto(d, 'hasDamage', out);
+		boolInto(d, 'hrZero', out);
+		strInto(d, 'onRoll', out);
+		strInto(d, 'onApply', out);
+		if (d['type'] != null) enumInto(d, 'type', DAMAGE_TYPES, out, errors, `${where}.damage`);
+	} else if (src['damage'] != null) {
+		const v = intOf(src['damage'], errors, `${where}.damage`);
+		if (v != null) {
+			out['value'] = v;
+			out['hasDamage'] = true;
+		}
+	}
+	if (typeof src['hrZero'] === 'boolean') out['hrZero'] = src['hrZero'];
+	if (src['damageType'] != null) enumInto(src, 'damageType', DAMAGE_TYPES, out, errors, where, 'type');
+	if (Object.keys(out).length) system['damage'] = out;
+}
+
+/** Helper for `{ <key>: { value } }` inside a nested out object. */
+function enumValueInto<T extends string>(o: Src, key: string, choices: readonly T[], out: Src, errors: string[], where: string): void {
+	if (!includes(choices, o[key])) errors.push(`${where}.${key} "${String(o[key])}" invalid (${choices.join('/')}).`);
+	else out[key] = { value: o[key] };
 }
