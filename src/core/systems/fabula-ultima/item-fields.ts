@@ -79,6 +79,7 @@ export function applyCommon(src: Src, body: string | undefined, system: Src): vo
 	applyDescription(src, body, system);
 	summaryField(src, system);
 	plainStr(src, 'source', 'source', system);
+	boolValue(src, 'showTitleCard', 'showTitleCard', system);
 }
 
 /** traits: a free list -> a Set (serialised as an array). */

@@ -27,6 +27,28 @@ test('customWeapon uses its own type', () => {
 	assert.equal(item({ 'fu-type': 'customWeapon', name: 'Odd Blade', type: 'melee' }).doc!.type, 'customWeapon');
 });
 
+test('weapon maps the full schema (impType/hrZero/isBehavior/summary/source/showTitleCard)', () => {
+	const s = sys({ 'fu-type': 'weapon', name: 'W', impType: 'heavy', behavior: false, hrZero: true, weight: 2, summary: 'S', source: 'Core p.1', showTitleCard: true }, 'desc');
+	assert.equal(s.impType.value, 'heavy');
+	assert.equal(s.isBehavior.value, false);
+	assert.deepEqual(s.rollInfo, { useWeapon: { hrZero: { value: true } } });
+	assert.equal(s.weight.value, 2);
+	assert.equal(s.summary.value, 'S');
+	assert.equal(s.source, 'Core p.1');
+	assert.equal(s.showTitleCard.value, true);
+});
+
+test('shield maps category/hands/weight/impType too', () => {
+	const s = sys({ 'fu-type': 'shield', name: 'Sh', category: 'brawling', hands: 'two-handed', weight: 1, impType: 'minor' });
+	assert.equal(s.category.value, 'brawling');
+	assert.equal(s.hands.value, 'two-handed');
+	assert.equal(s.impType.value, 'minor');
+});
+
+test('armor maps the technosphere slot', () => {
+	assert.equal(sys({ 'fu-type': 'armor', name: 'A', slots: 'alpha' }).slots, 'alpha');
+});
+
 test('armor def/mdef carry value + scaling attribute', () => {
 	const s = sys({ 'fu-type': 'armor', name: 'Bracers', cost: 200, def: 2, defAttribute: 'dex', mdef: 1, init: -1 });
 	assert.deepEqual(s.def, { value: 2, attribute: 'dex' });

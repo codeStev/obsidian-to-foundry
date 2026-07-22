@@ -4,17 +4,17 @@
 // Foundry's DataModel fills the rest.
 import type { FoundryItem } from '../../types.ts';
 import { includes } from '../../util.ts';
-import { DAMAGE_TYPES, DEFENSES, HANDEDNESS, WEAPON_CATEGORIES, WEAPON_TYPES } from './config.ts';
+import { DAMAGE_TYPES, DEFENSES, HANDEDNESS, IMPROVISED_TYPES, WEAPON_CATEGORIES, WEAPON_TYPES } from './config.ts';
 import type { Src } from './item-fields.ts';
-import { applyDescription, attributePair, boolValue, enumValue, intValue, standaloneItem, strValue, withImg } from './item-fields.ts';
+import { applyCommon, attributePair, boolValue, enumValue, intValue, plainStr, standaloneItem, strValue, traitsField, withImg } from './item-fields.ts';
 
 // --- weapon (and customWeapon, same schema) --------------------------------
 
 function buildWeapon(type: 'weapon' | 'customWeapon'): (name: string, src: Src, body: string | undefined, errors: string[], warnings: string[]) => FoundryItem {
 	return (name, src, body, errors, warnings) => {
 		const system: Src = {};
-		attributePair(src, system, errors, warnings, `weapon "${name}"`);
 		const where = `weapon "${name}"`;
+		attributePair(src, system, errors, warnings, where);
 		intValue(src, 'accuracy', system, errors, where);
 		intValue(src, 'damage', system, errors, where);
 		intValue(src, 'cost', system, errors, where);
@@ -26,12 +26,15 @@ function buildWeapon(type: 'weapon' | 'customWeapon'): (name: string, src: Src, 
 		enumValue(src, 'category', WEAPON_CATEGORIES, system, errors, where);
 		enumValue(src, 'hands', HANDEDNESS, system, errors, where);
 		enumValue(src, 'damageType', DAMAGE_TYPES, system, errors, where);
+		enumValue(src, 'impType', IMPROVISED_TYPES, system, errors, where);
 		defenseField(src, system, errors, where);
 		boolValue(src, 'martial', 'isMartial', system);
+		boolValue(src, 'behavior', 'isBehavior', system);
+		hrZeroField(src, system);
 		strValue(src, 'quality', system);
 		if (src['hasDamage'] === false) system['hasDamage'] = false;
-		applyTraits(src, system);
-		applyDescription(src, body, system);
+		traitsField(src, system);
+		applyCommon(src, body, system);
 		return withImg({ name, type, system }, src);
 	};
 }
@@ -47,8 +50,9 @@ function buildArmor(name: string, src: Src, body: string | undefined, errors: st
 	defenseWithAttribute(src, 'def', system, errors, where);
 	defenseWithAttribute(src, 'mdef', system, errors, where);
 	boolValue(src, 'martial', 'isMartial', system);
+	plainStr(src, 'slots', 'slots', system); // technosphere armor slot (alpha/beta/…)
 	strValue(src, 'quality', system);
-	applyDescription(src, body, system);
+	applyCommon(src, body, system);
 	return withImg({ name, type: 'armor', system }, src);
 }
 
@@ -64,12 +68,18 @@ function buildShield(name: string, src: Src, body: string | undefined, errors: s
 	intValue(src, 'def', system, errors, where);
 	intValue(src, 'mdef', system, errors, where);
 	intValue(src, 'init', system, errors, where);
+	intValue(src, 'weight', system, errors, where);
 	enumValue(src, 'type', WEAPON_TYPES, system, errors, where);
+	enumValue(src, 'category', WEAPON_CATEGORIES, system, errors, where);
+	enumValue(src, 'hands', HANDEDNESS, system, errors, where);
 	enumValue(src, 'damageType', DAMAGE_TYPES, system, errors, where);
+	enumValue(src, 'impType', IMPROVISED_TYPES, system, errors, where);
 	defenseField(src, system, errors, where);
 	boolValue(src, 'martial', 'isMartial', system);
+	boolValue(src, 'behavior', 'isBehavior', system);
+	hrZeroField(src, system);
 	strValue(src, 'quality', system);
-	applyDescription(src, body, system);
+	applyCommon(src, body, system);
 	return withImg({ name, type: 'shield', system }, src);
 }
 
@@ -83,8 +93,13 @@ function buildAccessory(name: string, src: Src, body: string | undefined, errors
 	intValue(src, 'mdef', system, errors, where);
 	intValue(src, 'init', system, errors, where);
 	strValue(src, 'quality', system);
-	applyDescription(src, body, system);
+	applyCommon(src, body, system);
 	return withImg({ name, type: 'accessory', system }, src);
+}
+
+/** weapon/shield high-roll-zero flag → system.rollInfo.useWeapon.hrZero.value. */
+function hrZeroField(src: Src, system: Src): void {
+	if (typeof src['hrZero'] === 'boolean') system['rollInfo'] = { useWeapon: { hrZero: { value: src['hrZero'] } } };
 }
 
 // --- shared field helpers specific to equipment ----------------------------
@@ -113,13 +128,6 @@ function defenseWithAttribute(src: Src, key: 'def' | 'mdef', system: Src, errors
 		else out['attribute'] = src[attrKey];
 	}
 	if (Object.keys(out).length) system[key] = out;
-}
-
-/** traits: a free list -> system.traits (a Set, serialised as an array). */
-function applyTraits(src: Src, system: Src): void {
-	if (src['traits'] == null) return;
-	const list = Array.isArray(src['traits']) ? src['traits'].map(String) : String(src['traits']).split(',').map((s) => s.trim()).filter(Boolean);
-	if (list.length) system['traits'] = list;
 }
 
 export const mapWeapon = standaloneItem(buildWeapon('weapon'));
