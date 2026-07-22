@@ -241,6 +241,8 @@ The intended workflow — push the note you're editing.
    world…** (pick any world — copy an entity between worlds, or push shared
    content), **Push all notes in current folder**, right-click a folder →
    **Push folder to Foundry / to world…**, and **Copy Foundry JSON to clipboard**.
+   Folder pushes **mirror the vault subfolders into Foundry sidebar folders**
+   (per document type, nested, rooted at the pushed folder; requires execute-js).
 6. To mirror Foundry-owned actors the other way, run **Pull actors from a world**
    or **Refresh this note from Foundry** — see [Pulling actors](#pulling-actors-from-foundry-read-only-mirror).
 

@@ -13,8 +13,8 @@ import type { App, TAbstractFile } from 'obsidian';
 import { FuzzySuggestModal, Menu, Notice, Plugin, PluginSettingTab, Setting, TFile, TFolder, normalizePath, requestUrl } from 'obsidian';
 import type { FoundryDocument, Frontmatter, JournalSource, MapResult, NoteResolver, ResolvedNote } from '../src/core/index.ts';
 import { buildJournalEntry, mapNote, parseWikiLink, renderNote, slugify, spliceManagedBlock } from '../src/core/index.ts';
-import type { RelayConfig } from '../src/transport/index.ts';
-import { RelayClient } from '../src/transport/index.ts';
+import type { FolderTarget, RelayConfig } from '../src/transport/index.ts';
+import { RelayClient, buildFolderPlan } from '../src/transport/index.ts';
 import { worldForPath } from '../src/routing.ts';
 
 interface WorldConfig {
@@ -207,6 +207,9 @@ export default class OtfPlugin extends Plugin {
 		if (!files.length) return void new Notice(`otf: no notes in "${folder.name}".`);
 		new Notice(`otf: pushing ${files.length} notes in "${folder.name}" → ${world.name}…`);
 		const client = new RelayClient(cfg, requestUrlFetch);
+		// Foundry folders mirror the vault subfolders, rooted at the pushed folder.
+		const base = folder.parent && folder.parent.path && folder.parent.path !== '/' ? folder.parent.path + '/' : '';
+		const targets: FolderTarget[] = [];
 		let pushed = 0;
 		let skipped = 0;
 		let failed = 0;
@@ -222,13 +225,25 @@ export default class OtfPlugin extends Plugin {
 				continue;
 			}
 			const r = await client.push(res.doc);
-			if (r.ok) pushed++;
-			else {
+			if (r.ok) {
+				pushed++;
+				const dir = file.parent?.path ?? '';
+				const rel = base && dir.startsWith(base) ? dir.slice(base.length) : dir;
+				targets.push({ documentClass: r.documentClass, foundryId: r.foundryId, segments: rel ? rel.split('/') : [] });
+			} else {
 				failed++;
 				console.warn('otf: push failed', file.path, r.error);
 			}
 		}
-		new Notice(`otf "${folder.name}" → ${world.name}: ${pushed} pushed, ${skipped} skipped, ${failed} failed.` + (failed ? ' See console.' : ''), 9000);
+		// Recreate the folder tree in Foundry and file the docs into it.
+		const { folders, assignments } = buildFolderPlan(targets);
+		let folderNote = '';
+		if (folders.length) {
+			const org = await client.organizeFolders(folders, assignments);
+			folderNote = org.ok ? ` · ${folders.length} folders` : ` · folders skipped (${org.error})`;
+			if (!org.ok) console.warn('otf: organizeFolders failed', org.error);
+		}
+		new Notice(`otf "${folder.name}" → ${world.name}: ${pushed} pushed, ${skipped} skipped, ${failed} failed${folderNote}.` + (failed ? ' See console.' : ''), 9000);
 	}
 
 	/** Bundle every note in a folder into ONE multi-page JournalEntry. */

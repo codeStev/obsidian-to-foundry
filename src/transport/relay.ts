@@ -6,6 +6,7 @@
 // deterministic _id, so each push upserts by vaultId in a single call.
 import type { FoundryDocument } from '../core/index.ts';
 import { MODULE_FLAG } from '../core/index.ts';
+import type { FolderAssignment, FolderSpec } from './folders.ts';
 import { stableFoundryId } from './foundry-id.ts';
 
 export interface RelayConfig {
@@ -105,6 +106,29 @@ export class RelayClient {
 		}
 	}
 
+	/**
+	 * Mirror a vault folder structure into Foundry: create the Folder chain and
+	 * assign already-pushed docs into their folders. The relay's /create ignores
+	 * a doc's `folder` field, so this runs Foundry-side via /execute-js (which
+	 * the GM must have enabled). Returns ok=false with the relay's message if not.
+	 */
+	async organizeFolders(folders: FolderSpec[], assignments: FolderAssignment[]): Promise<{ ok: boolean; error?: string }> {
+		if (!folders.length && !assignments.length) return { ok: true };
+		const script = folderScript(folders, assignments);
+		try {
+			const res = await this.#fetch(this.#url('execute-js'), {
+				method: 'POST',
+				headers: { 'x-api-key': this.#config.apiKey, 'Content-Type': 'application/json' },
+				body: JSON.stringify({ script }),
+			});
+			const body = (await res.json().catch(() => undefined)) as { success?: boolean; error?: string } | undefined;
+			const ok = res.ok && body?.success !== false;
+			return { ok, error: ok ? undefined : body?.error ?? `relay responded ${res.status}` };
+		} catch (err) {
+			return { ok: false, error: err instanceof Error ? err.message : String(err) };
+		}
+	}
+
 	/** Best-effort delete (ignores "not found") so a re-push starts from a clean doc. */
 	async #deleteIfPresent(uuid: string): Promise<void> {
 		try {
@@ -195,6 +219,22 @@ function toHit(r: unknown): SearchHit {
 function bodyError(body: unknown, status: number): string {
 	if (body && typeof body === 'object' && 'error' in body) return String((body as { error: unknown }).error);
 	return `relay responded ${status}`;
+}
+
+/**
+ * Foundry-side script: getOrCreate the Folder chain (parent-first, keepId), then
+ * assign each pushed doc to its folder via update (create ignores `folder`).
+ */
+function folderScript(folders: FolderSpec[], assignments: FolderAssignment[]): string {
+	return [
+		`const folders = ${JSON.stringify(folders)};`,
+		`const assignments = ${JSON.stringify(assignments)};`,
+		`for (const f of folders) { if (!game.folders.get(f.id)) await Folder.create({ _id: f.id, name: f.name, type: f.type, folder: f.parentId || null }, { keepId: true }); }`,
+		`const colls = { Actor: game.actors, Item: game.items, JournalEntry: game.journal };`,
+		`let assigned = 0;`,
+		`for (const a of assignments) { const doc = colls[a.documentClass]?.get(a.id); if (doc && (doc.folder?.id || null) !== a.folderId) { await doc.update({ folder: a.folderId }); assigned++; } }`,
+		`return { folders: folders.length, assigned };`,
+	].join('\n');
 }
 
 /**
