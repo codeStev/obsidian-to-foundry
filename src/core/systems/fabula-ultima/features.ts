@@ -66,12 +66,22 @@ function buildRitual(name: string, src: Src, body: string | undefined, errors: s
 	return withImg({ name, type: 'ritual', system }, src);
 }
 
-/** A feature shell (classFeature / optionalFeature): description + optional featureType/data. */
-function buildFeature(type: 'classFeature' | 'optionalFeature'): (name: string, src: Src, body: string | undefined) => FoundryItem {
-	return (name, src, body) => {
+/**
+ * A feature shell (classFeature / optionalFeature). These are registered-subtype
+ * containers: Foundry only creates one when `featureType` is a registered key
+ * (e.g. projectfu.arcanum) AND `data` conforms to that type's own schema. Each
+ * of the ~20 types has bespoke required data, so this can't be authored
+ * generically — without full valid `data` the create fails. We map the shell
+ * and warn; real authoring happens on the sheet.
+ */
+function buildFeature(type: 'classFeature' | 'optionalFeature'): (name: string, src: Src, body: string | undefined, errors: string[], warnings: string[]) => FoundryItem {
+	return (name, src, body, _errors, warnings) => {
 		const system: Src = {};
 		plainStr(src, 'featureType', 'featureType', system);
 		if (src['data'] != null && typeof src['data'] === 'object') system['data'] = src['data'];
+		if (system['data'] == null || Object.keys(system['data'] as object).length === 0) {
+			warnings.push(`${type} "${name}": ${type}s are registered-subtype items — Foundry needs a valid featureType + matching \`data\`; without it the push will fail. Create it on the sheet instead.`);
+		}
 		applyCommon(src, body, system);
 		return withImg({ name, type, system }, src);
 	};

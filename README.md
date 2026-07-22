@@ -192,6 +192,12 @@ For a fully-populated, commented example of **every** type, see the vault's
 (`hoplosphere`/`mnemosphere*`) map their scalar fields; their registered
 subtypes / slotted contents are finished on the sheet.
 
+> **`classFeature`/`optionalFeature` are effectively sheet-only.** They're
+> registered-subtype containers (arcanum, alchemy, magitech, verse, dance, …) —
+> Foundry only creates one given a valid `featureType` *and* full type-specific
+> `data`, which isn't practical to author in markdown. The mapper builds the
+> shell and warns; create these on the sheet.
+
 ## Journals
 
 A note can also become a **JournalEntry**. Add `type: journal` (the body is the
