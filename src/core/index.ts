@@ -2,7 +2,7 @@
 // Re-exports types and helpers so consumers import from one place.
 import { mapJournal } from './journal.ts';
 import { fabulaUltima } from './systems/fabula-ultima/index.ts';
-import type { Frontmatter, MapResult, NoteResolver, PullResult, SystemMapper } from './types.ts';
+import type { Frontmatter, ImportedNote, MapResult, NoteResolver, PullResult, SystemMapper } from './types.ts';
 
 export * from './types.ts';
 export { buildJournalEntry, mapJournal } from './journal.ts';
@@ -51,4 +51,10 @@ export function renderNote(args: { systemId: string; doc: Record<string, unknown
 		return { ok: false, errors: [`System "${systemId}" does not support pulling.`], warnings: [] };
 	}
 	return system.render({ doc, resolveUuid });
+}
+
+/** Convert a Foundry pack document into an authoring note (null = skip / unsupported). */
+export function importFoundryDoc(args: { systemId: string; doc: Record<string, unknown> }): ImportedNote | null {
+	const system = systems[args.systemId];
+	return system?.importDoc ? system.importDoc(args.doc) : null;
 }

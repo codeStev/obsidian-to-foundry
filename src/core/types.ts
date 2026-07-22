@@ -100,10 +100,21 @@ export interface PullResult {
 	warnings: string[];
 }
 
+/** A Foundry document converted back into a human-friendly authoring note. */
+export interface ImportedNote {
+	fuType: string;
+	frontmatter: Record<string, unknown>;
+	body: string;
+	/** Foundry _id, kept so re-imports are stable. */
+	id?: string;
+}
+
 /** One per Foundry game system (projectfu, dnd5e, ...). */
 export interface SystemMapper {
 	readonly id: string;
 	map(input: MapInput): MapResult;
 	/** Reverse (Pull) direction: render a Foundry source doc into note content. */
 	render?(input: PullInput): PullResult;
+	/** Convert a Foundry pack document into an authoring note (null = skip). */
+	importDoc?(doc: Record<string, unknown>): ImportedNote | null;
 }

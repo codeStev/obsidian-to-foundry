@@ -13,16 +13,17 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import process from 'node:process';
 import matter from 'gray-matter';
 import type { FoundryDocument, Frontmatter, JournalSource, MapResult, NoteResolver, ResolvedNote } from './core/index.ts';
-import { buildJournalEntry, mapNote, renderNote, slugify, spliceManagedBlock } from './core/index.ts';
+import { buildJournalEntry, importFoundryDoc, mapNote, renderNote, slugify, spliceManagedBlock } from './core/index.ts';
 import type { RelayConfig } from './transport/index.ts';
 import { RelayClient } from './transport/index.ts';
 
 const USAGE = `otf — Obsidian → Foundry document builder
 
 Usage:
-  otf build <note.md|dir> [more ...] [options]     map to JSON
-  otf push  <note.md|dir> [more ...] [options]     map + upsert into Foundry
-  otf pull  [options]                              mirror Foundry actors into notes
+  otf build  <note.md|dir> [more ...] [options]    map to JSON
+  otf push   <note.md|dir> [more ...] [options]    map + upsert into Foundry
+  otf pull   [options]                             mirror Foundry actors into notes
+  otf import <system/src/packs> --outdir <dir>     convert system pack JSON → notes
 
   # journals: a single note with "type: journal" pushes as a one-page entry;
   # bundle a folder into ONE multi-page entry with --journal:
@@ -74,7 +75,7 @@ async function main(argv: string[]): Promise<number> {
 		return 0;
 	}
 	const cmd = args.shift();
-	if (cmd !== 'build' && cmd !== 'push' && cmd !== 'pull') {
+	if (cmd !== 'build' && cmd !== 'push' && cmd !== 'pull' && cmd !== 'import') {
 		process.stderr.write(`Unknown command "${cmd}".\n\n${USAGE}`);
 		return 1;
 	}
@@ -100,6 +101,7 @@ async function main(argv: string[]): Promise<number> {
 		} else inputs.push(a);
 	}
 
+	if (cmd === 'import') return runImport(inputs, opts);
 	if (cmd === 'pull') return runPull(opts);
 
 	if (!inputs.length) {
@@ -187,6 +189,54 @@ async function runPush(files: string[], opts: Options, resolver: NoteResolver): 
 		}
 	}
 	return failed ? 1 : 0;
+}
+
+// --- import (system pack JSON -> authoring notes) --------------------------
+
+function runImport(inputs: string[], opts: Options): number {
+	const src = inputs[0];
+	if (!src) {
+		process.stderr.write('import: give the system pack source dir (e.g. .../src/packs).\n');
+		return 1;
+	}
+	const root = resolve(src);
+	if (!existsSync(root) || !statSync(root).isDirectory()) {
+		process.stderr.write(`import: "${src}" is not a directory.\n`);
+		return 1;
+	}
+	const systemId = opts.system ?? 'projectfu';
+	const outRoot = resolve(opts.outdir ?? join(process.cwd(), 'Compendium'));
+	// A pack source dir holds either JSON docs directly, or subfolders per pack.
+	const packDirs = readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+	const targets = packDirs.length ? packDirs.map((d) => [d, join(root, d)] as const) : [['', root] as const];
+
+	let written = 0;
+	let skipped = 0;
+	const byType: Record<string, number> = {};
+	for (const [pack, dir] of targets) {
+		for (const file of readdirSync(dir).filter((f) => f.endsWith('.json') && !f.startsWith('folders_') && !f.startsWith('_'))) {
+			let doc: Record<string, unknown>;
+			try {
+				doc = JSON.parse(readFileSync(join(dir, file), 'utf8')) as Record<string, unknown>;
+			} catch {
+				continue;
+			}
+			const note = importFoundryDoc({ systemId, doc });
+			if (!note) {
+				skipped++;
+				continue;
+			}
+			const name = typeof doc['name'] === 'string' ? doc['name'] : note.fuType;
+			const dest = join(outRoot, pack || note.fuType, `${safeFileName(name)}.md`);
+			mkdirSync(dirname(dest), { recursive: true });
+			writeFileSync(dest, matter.stringify('\n' + note.body.trim() + '\n', note.frontmatter));
+			written++;
+			byType[note.fuType] = (byType[note.fuType] ?? 0) + 1;
+		}
+	}
+	process.stderr.write(`Imported ${written} notes → ${relative(process.cwd(), outRoot)}/  (${skipped} skipped: effects/qualities/tables)\n`);
+	process.stderr.write(`  by type: ${Object.entries(byType).map(([t, n]) => `${t} ${n}`).join(', ')}\n`);
+	return 0;
 }
 
 // --- pull (reverse: Foundry -> Obsidian) -----------------------------------

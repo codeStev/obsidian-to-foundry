@@ -7,6 +7,7 @@ import { SYSTEM_ID } from './config.ts';
 import { mapConsumable, mapProject, mapTreasure } from './consumables.ts';
 import { mapAccessory, mapArmor, mapCustomWeapon, mapShield, mapWeapon } from './equipment.ts';
 import { mapClass, mapClassFeature, mapOptionalFeature, mapRitual } from './features.ts';
+import { importDoc } from './import.ts';
 import { mapBasicItem } from './item.ts';
 import { mapBehavior, mapEffect, mapHoplosphere, mapMnemosphere, mapMnemosphereReceptacle, mapRule } from './misc-items.ts';
 import { mapNpc } from './npc.ts';
@@ -74,6 +75,8 @@ export const fabulaUltima: SystemMapper = {
 	render(input: PullInput): PullResult {
 		return renderActor(input);
 	},
+
+	importDoc,
 };
 
 // Edited inside Foundry — pulled read-only, never pushed (see ROADMAP Phase R).

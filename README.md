@@ -340,6 +340,27 @@ re-pushing updates in place.
 > **disabled by default** — a GM must enable *execute-js* in the ThreeHats REST
 > API module settings. The target pack must exist and be unlocked.
 
+## Importing a system's content (`otf import`)
+
+A Foundry system ships its compendium content as JSON, and it's the same schema
+this tool maps — so you can pull the whole catalogue into Obsidian as editable,
+re-pushable notes:
+
+```sh
+node src/cli.ts import <system>/src/packs --outdir <vault>/Compendiums/projectfu
+```
+
+Each pack document becomes a `fu-type` note (organized by pack), inverse-mapped
+from `system.*` back to human-friendly frontmatter and validated by round-trip.
+Pure-mechanics docs (ActiveEffects, qualities, rolltables) are skipped. For
+projectfu this yields ~760 notes (weapons, armor, spells, skills, heroic skills,
+classes, features, NPCs, handouts…).
+
+> ⚠️ **This is the game system's copyrighted content.** Importing it into your
+> own vault for your own use (you own the game, you run the system) is fine, but
+> **don't redistribute the generated notes.** The importer *code* is MIT; the
+> *content* it produces is not yours to publish.
+
 ## Self-hosting the relay
 
 The plugin/CLI talk to a self-hosted

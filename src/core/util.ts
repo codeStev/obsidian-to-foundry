@@ -70,7 +70,13 @@ export function htmlToMarkdown(html: unknown): string {
 	if (!s.trim()) return '';
 	return s
 		.replace(/<\s*br\s*\/?\s*>/gi, '\n')
-		.replace(/<\/\s*p\s*>/gi, '\n\n')
+		.replace(/<\s*hr\s*\/?\s*>/gi, '\n\n---\n\n')
+		.replace(/<\s*li[^>]*>/gi, '- ')
+		.replace(/<\/\s*(p|h[1-6]|li|ul|ol|div|tr|blockquote)\s*>/gi, '\n\n')
+		.replace(/<\s*(strong|b)\s*>/gi, '**')
+		.replace(/<\/\s*(strong|b)\s*>/gi, '**')
+		.replace(/<\s*(em|i)\s*>/gi, '*')
+		.replace(/<\/\s*(em|i)\s*>/gi, '*')
 		.replace(/<[^>]+>/g, '')
 		.replace(/&nbsp;/g, ' ')
 		.replace(/&amp;/g, '&')
@@ -78,6 +84,7 @@ export function htmlToMarkdown(html: unknown): string {
 		.replace(/&gt;/g, '>')
 		.replace(/&quot;/g, '"')
 		.replace(/&#0?39;/g, "'")
+		.replace(/[ \t]+\n/g, '\n')
 		.replace(/\n{3,}/g, '\n\n')
 		.trim();
 }
