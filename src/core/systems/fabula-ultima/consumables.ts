@@ -4,7 +4,7 @@
 import type { FoundryItem } from '../../types.ts';
 import { AREA, POTENCY, USES } from './config.ts';
 import type { Src } from './item-fields.ts';
-import { applyCommon, boolValue, enumValue, intValue, plainStr, standaloneItem, strValue, withImg } from './item-fields.ts';
+import { applyCommon, boolValue, enumValue, intValue, plainStr, progressField, standaloneItem, strValue, withImg } from './item-fields.ts';
 
 function buildConsumable(name: string, src: Src, body: string | undefined, errors: string[]): FoundryItem {
 	const system: Src = {};
@@ -36,7 +36,7 @@ function buildProject(name: string, src: Src, body: string | undefined, errors: 
 	intValue(src, 'numTinker', system, errors, where);
 	intValue(src, 'numHelper', system, errors, where);
 	intValue(src, 'lvlVision', system, errors, where);
-	plainStr(src, 'source', 'source', system);
+	progressField(src, 'progress', 'progress', system, errors, where);
 	applyCommon(src, body, system);
 	return withImg({ name, type: 'project', system }, src);
 }

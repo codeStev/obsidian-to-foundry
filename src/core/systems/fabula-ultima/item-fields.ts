@@ -82,6 +82,17 @@ export function applyCommon(src: Src, body: string | undefined, system: Src): vo
 	boolValue(src, 'showTitleCard', 'showTitleCard', system);
 }
 
+/**
+ * Like applyCommon but for the few types (mnemosphere/receptacle) whose
+ * summary/source/description are PLAIN StringFields, not `{ value }`.
+ */
+export function applyPlainCommon(src: Src, body: string | undefined, system: Src): void {
+	const desc = src['description'] != null ? String(src['description']) : (body ?? '').trim();
+	if (desc) system['description'] = desc;
+	plainStr(src, 'summary', 'summary', system);
+	plainStr(src, 'source', 'source', system);
+}
+
 /** traits: a free list -> a Set (serialised as an array). */
 export function traitsField(src: Src, system: Src): void {
 	if (src['traits'] == null) return;

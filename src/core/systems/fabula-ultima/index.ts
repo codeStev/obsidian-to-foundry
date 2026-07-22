@@ -8,6 +8,7 @@ import { mapConsumable, mapProject, mapTreasure } from './consumables.ts';
 import { mapAccessory, mapArmor, mapCustomWeapon, mapShield, mapWeapon } from './equipment.ts';
 import { mapClass, mapClassFeature, mapOptionalFeature, mapRitual } from './features.ts';
 import { mapBasicItem } from './item.ts';
+import { mapBehavior, mapEffect, mapHoplosphere, mapMnemosphere, mapMnemosphereReceptacle, mapRule } from './misc-items.ts';
 import { mapNpc } from './npc.ts';
 import { renderActor } from './reverse.ts';
 
@@ -34,6 +35,13 @@ const mappers: Record<string, (input: MapInput) => MapResult> = {
 	classFeature: mapClassFeature,
 	optionalFeature: mapOptionalFeature,
 	ritual: mapRitual,
+	// niche / optional-rule types
+	rule: mapRule,
+	behavior: mapBehavior,
+	effect: mapEffect,
+	hoplosphere: mapHoplosphere,
+	mnemosphere: mapMnemosphere,
+	mnemosphereReceptacle: mapMnemosphereReceptacle,
 };
 
 export const fabulaUltima: SystemMapper = {

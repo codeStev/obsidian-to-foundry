@@ -6,7 +6,7 @@ import type { FoundryItem } from '../../types.ts';
 import { AREA, ATTRIBUTES, POTENCY } from './config.ts';
 import type { Src } from './item-fields.ts';
 import { includes } from '../../util.ts';
-import { applyCommon, attributePairV2, boolValue, intOf, plainInt, plainStr, standaloneItem, withImg } from './item-fields.ts';
+import { applyCommon, attributePairV2, boolValue, intOf, plainInt, plainStr, progressField, standaloneItem, withImg } from './item-fields.ts';
 
 const MARTIALS = ['melee', 'ranged', 'armor', 'shields'] as const;
 const RITUALS = ['arcanism', 'chimerism', 'elementalism', 'entropism', 'ritualism', 'spiritism'] as const;
@@ -60,6 +60,8 @@ function buildRitual(name: string, src: Src, body: string | undefined, errors: s
 	if (src['area'] != null && !includes(AREA, src['area'])) errors.push(`${where}.area invalid (${AREA.join('/')}).`);
 	else if (src['area'] != null) system['area'] = { value: src['area'] };
 	boolValue(src, 'hasClock', 'hasClock', system);
+	boolValue(src, 'hasRoll', 'hasRoll', system);
+	progressField(src, 'progress', 'progress', system, errors, where);
 	applyCommon(src, body, system);
 	return withImg({ name, type: 'ritual', system }, src);
 }

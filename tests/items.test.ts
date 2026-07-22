@@ -197,3 +197,34 @@ test('classFeature/optionalFeature carry featureType + description', () => {
 	assert.match(s.description, /An arcanum/);
 	assert.equal(item({ 'fu-type': 'optionalFeature', name: 'Q' }).doc!.type, 'optionalFeature');
 });
+
+test('project/ritual carry a progress clock', () => {
+	assert.equal(sys({ 'fu-type': 'project', name: 'P', progress: { max: 8, enabled: true } }).progress.max, 8);
+	const r = sys({ 'fu-type': 'ritual', name: 'R', hasRoll: true, progress: { current: 2, max: 6 } });
+	assert.equal(r.hasRoll.value, true);
+	assert.equal(r.progress.current, 2);
+});
+
+// --- niche / optional-rule types ---
+
+test('behavior/effect map their fields', () => {
+	assert.equal(sys({ 'fu-type': 'behavior', name: 'B', behavior: true, weight: 2 }).isBehavior.value, true);
+	assert.equal(sys({ 'fu-type': 'effect', name: 'E', cost: 3 }).cost.value, 3); // effect.cost is { value }
+});
+
+test('rule maps the full skill-like schema', () => {
+	const s = sys({ 'fu-type': 'rule', name: 'R', attributes: ['dex', 'ins'], damage: 5, targeting: { rule: 'self' }, hasClock: true, weight: 1 });
+	assert.deepEqual(s.attributes, { primary: 'dex', secondary: 'ins' });
+	assert.equal(s.damage.value, 5);
+	assert.equal(s.targeting.rule, 'self');
+	assert.equal(s.hasClock.value, true);
+});
+
+test('technosphere spheres map plain scalar fields', () => {
+	assert.equal(sys({ 'fu-type': 'hoplosphere', name: 'H', type: 'improveAttribute', coagulationLevel: 3 }).coagulationLevel, 3);
+	const m = sys({ 'fu-type': 'mnemosphere', name: 'M', class: 'Rogue', level: 2, maxLevel: 5 }, 'A sphere.');
+	assert.equal(m.class, 'Rogue'); // plain string, not { value }
+	assert.equal(m.level, 2);
+	assert.equal(m.description, 'A sphere.'); // plain description
+	assert.equal(sys({ 'fu-type': 'mnemosphereReceptacle', name: 'MR', slotCount: 3 }).slotCount, 3);
+});
